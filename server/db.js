@@ -89,6 +89,11 @@ async function initSqlite() {
       sqliteDb.run(`ALTER TABLE accounts ADD COLUMN is_active INTEGER DEFAULT 1;`, () => {});
       sqliteDb.run(`ALTER TABLE accounts ADD COLUMN reset_token TEXT;`, () => {});
       sqliteDb.run(`ALTER TABLE accounts ADD COLUMN reset_token_expires DATETIME;`, () => {});
+      sqliteDb.run(`
+        CREATE VIEW IF NOT EXISTS users AS
+        SELECT id, username, password_hash AS password, display_name, avatar_url, bio_status, is_admin, is_active, last_seen, created_at
+        FROM accounts;
+      `, () => {});
 
       sqliteDb.run(`
         CREATE TABLE IF NOT EXISTS user_blocks (
@@ -197,6 +202,10 @@ export async function initDb() {
         ALTER TABLE accounts ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;
         ALTER TABLE accounts ADD COLUMN IF NOT EXISTS reset_token TEXT;
         ALTER TABLE accounts ADD COLUMN IF NOT EXISTS reset_token_expires TIMESTAMP WITH TIME ZONE;
+
+        CREATE OR REPLACE VIEW users AS
+        SELECT id, username, password_hash AS password, display_name, avatar_url, bio_status, is_admin, is_active, last_seen, created_at
+        FROM accounts;
 
         CREATE TABLE IF NOT EXISTS user_blocks (
           id SERIAL PRIMARY KEY,
@@ -1450,17 +1459,21 @@ export async function getSystemStatsAdmin() {
 // ----------------------------------------------------
 export async function setUserResetToken(username, token, expiresAt) {
   const normalized = username.trim();
+  const expiry = typeof expiresAt === 'number'
+    ? new Date(Date.now() + expiresAt * 60 * 1000).toISOString()
+    : (expiresAt instanceof Date ? expiresAt.toISOString() : expiresAt);
+
   if (isPg) {
     const res = await pgPool.query(
       'UPDATE accounts SET reset_token = $1, reset_token_expires = $2 WHERE LOWER(username) = LOWER($3) RETURNING *',
-      [token, expiresAt, normalized]
+      [token, expiry, normalized]
     );
     return res.rows[0] ? formatUser(res.rows[0]) : null;
   } else {
     return new Promise((resolve, reject) => {
       sqliteDb.run(
         'UPDATE accounts SET reset_token = ?, reset_token_expires = ? WHERE LOWER(username) = LOWER(?)',
-        [token, expiresAt, normalized],
+        [token, expiry, normalized],
         function(err) {
           if (err) return reject(err);
           sqliteDb.get('SELECT * FROM accounts WHERE LOWER(username) = LOWER(?)', [normalized], (err2, row) => {

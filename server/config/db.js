@@ -48,7 +48,7 @@ function getSqliteDb() {
     if (!fs.existsSync(dataDir)) {
       fs.mkdirSync(dataDir, { recursive: true });
     }
-    const dbPath = path.join(dataDir, 'horizon_chat_v323.db');
+    const dbPath = path.join(dataDir, 'horizon_chat.db');
     sqliteDb = new sqlite3.Database(dbPath);
   }
   return sqliteDb;
@@ -88,13 +88,14 @@ export async function query(text, params = []) {
       .replace(/INTERVAL '\d+ hours'/gi, "'-24 hours'");
 
     const isSelect = /^\s*(SELECT|PRAGMA)/i.test(convertedSql);
-    if (isSelect) {
+    const hasReturning = /RETURNING\b/i.test(convertedSql);
+    if (isSelect || hasReturning) {
       sqliteDb.all(convertedSql, params, (err, rows) => {
         if (err) {
           console.error('[SQLITE QUERY ERROR]', err.message, '| SQL:', convertedSql);
           return reject(err);
         }
-        resolve({ rows: rows || [], rowCount: (rows || []).length });
+        resolve({ rows: rows || [], rowCount: (rows || []).length, lastID: rows && rows[0] && rows[0].id ? rows[0].id : undefined });
       });
     } else {
       sqliteDb.run(convertedSql, params, function (err) {
@@ -163,10 +164,10 @@ export async function initDatabase() {
         CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
       `);
       console.log('[DB] PostgreSQL schema initialized successfully.');
-    } catch (pgErr) {
-      console.warn('[DB] PostgreSQL initialization failed, switching to SQLite fallback:', pgErr.message);
-      isPg = false;
     }
+  } catch (pgErr) {
+    console.warn('[DB] PostgreSQL initialization failed, switching to SQLite fallback:', pgErr.message);
+    isPg = false;
   }
 
   // Ensure SQLite schema exists for fallback
