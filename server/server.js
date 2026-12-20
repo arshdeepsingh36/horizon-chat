@@ -27,6 +27,7 @@ import {
   reportUser,
   clearConversationMessages,
   toggleMessageReaction,
+  editMessage,
   deleteMessage,
   pinMessage,
   markConversationRead,
@@ -896,6 +897,50 @@ app.post('/api/messages/:id/react', authenticateToken, async (req, res) => {
   }
 });
 
+// 3j3. Edit Message
+app.put('/api/messages/:messageId', authenticateToken, async (req, res) => {
+  try {
+    const messageId = parseInt(req.params.messageId, 10);
+    const newText = req.body?.text ?? req.body?.messageText ?? req.body?.message_text;
+    if (!messageId || !String(newText || '').trim()) {
+      return res.status(400).json({ error: 'Valid messageId and non-empty text are required' });
+    }
+
+    const updated = await editMessage(messageId, req.user.id, newText);
+    if (!updated) return res.status(404).json({ error: 'Message not found' });
+    if (updated.error) return res.status(403).json({ error: updated.error });
+
+    const payload = {
+      messageId: updated.id,
+      id: updated.id,
+      text: updated.messageText,
+      messageText: updated.messageText,
+      message_text: updated.messageText,
+      isEdited: true,
+      is_edited: true,
+      message: updated
+    };
+
+    const sId = Number(updated.senderId);
+    const rId = Number(updated.recipientId);
+    [sId, rId].forEach(uid => {
+      const sockets = onlineUsers.get(uid);
+      if (sockets) {
+        sockets.forEach(sockId => {
+          io.to(sockId).emit('message_edited', payload);
+        });
+      }
+    });
+    const convRoom = `conv_${Math.min(sId, rId)}_${Math.max(sId, rId)}`;
+    io.to(convRoom).emit('message_edited', payload);
+
+    return res.json({ success: true, message: updated });
+  } catch (err) {
+    console.error('[EDIT MESSAGE ERROR]', err);
+    return res.status(500).json({ error: 'Failed to edit message' });
+  }
+});
+
 // 3k. Unread & Silent Foreground Message Sync
 app.get('/api/messages/unread', authenticateToken, async (req, res) => {
   try {
@@ -1529,6 +1574,52 @@ io.on('connection', (socket) => {
   socket.on('message_reaction', handleReactionEvent);
   socket.on('add_reaction', handleReactionEvent);
   socket.on('toggle_reaction', handleReactionEvent);
+
+  // Edit Message
+  socket.on('edit_message', async (data, callback) => {
+    const { messageId, text, messageText, message_text } = data || {};
+    const newText = text ?? messageText ?? message_text;
+    if (!messageId || !String(newText || '').trim()) {
+      if (typeof callback === 'function') callback({ success: false, error: 'messageId and text are required' });
+      return;
+    }
+    try {
+      const updated = await editMessage(Number(messageId), userId, newText);
+      if (!updated || updated.error) {
+        if (typeof callback === 'function') callback({ success: false, error: updated?.error || 'Message not found' });
+        return;
+      }
+
+      const payload = {
+        messageId: Number(updated.id),
+        id: Number(updated.id),
+        text: updated.messageText,
+        messageText: updated.messageText,
+        message_text: updated.messageText,
+        isEdited: true,
+        is_edited: true,
+        message: updated
+      };
+
+      const sId = Number(updated.senderId);
+      const rId = Number(updated.recipientId);
+      [sId, rId].forEach(uid => {
+        const sockets = onlineUsers.get(uid);
+        if (sockets) {
+          sockets.forEach(sockId => {
+            io.to(sockId).emit('message_edited', payload);
+          });
+        }
+      });
+      const convRoom = `conv_${Math.min(sId, rId)}_${Math.max(sId, rId)}`;
+      io.to(convRoom).emit('message_edited', payload);
+
+      if (typeof callback === 'function') callback({ success: true, message: updated });
+    } catch (err) {
+      console.error('[EDIT MESSAGE ERROR]', err);
+      if (typeof callback === 'function') callback({ success: false, error: err.message });
+    }
+  });
 
   // Delete Message (Server-Side Time Validation: 60m sent, 7m read)
   socket.on('delete_message', async (data, callback) => {

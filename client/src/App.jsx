@@ -25,7 +25,7 @@ export default function App() {
   const [showAdminDashboard, setShowAdminDashboard] = useState(false);
   const [isPhoneFrame, setIsPhoneFrame] = useState(true);
 
-  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? 'https://horizon-chat-1.onrender.com' : 'http://localhost:5000');
 
   // Fetch conversations summary from PostgreSQL / SQLite
   const refreshChats = useCallback(async (authToken = token) => {

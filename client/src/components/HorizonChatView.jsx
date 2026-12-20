@@ -77,6 +77,7 @@ function normalizeMsg(m) {
     isViewOnce,
     isViewed,
     isPinned,
+    isEdited: Boolean(m.isEdited ?? m.is_edited),
     deletedForEveryone,
     deletedByUsers,
     replyToId,
@@ -133,8 +134,27 @@ export default function HorizonChatView({
 
   // Quoted Reply & Reaction states
   const [replyingToMessage, setReplyingToMessage] = useState(null);
+  const [editingMessage, setEditingMessage] = useState(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
   const [activeReactionMenuId, setActiveReactionMenuId] = useState(null);
+  const holdTimerRef = useRef(null);
+
+  const startHoldReaction = (msg) => {
+    if (msg.deletedForEveryone) return;
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = setTimeout(() => {
+      if (navigator.vibrate) navigator.vibrate(25);
+      setActiveReactionMenuId(msg.id);
+      holdTimerRef.current = null;
+    }, 420);
+  };
+
+  const cancelHoldReaction = () => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
 
   const handleImageError = (urlOrKey) => {
     if (urlOrKey) {
@@ -308,20 +328,21 @@ export default function HorizonChatView({
             ? JSON.parse(m.reactions || '{}')
             : (m.reactions ? { ...m.reactions } : {});
 
-          // Clean & ensure array copies
+          // Copy existing reactions and toggle only the tapped emoji for current user
           const nextReactions = {};
           for (const [k, v] of Object.entries(curReactions)) {
-            if (Array.isArray(v)) {
-              const filtered = v.map(Number).filter(id => id !== uId);
-              if (filtered.length > 0) {
-                nextReactions[k] = filtered;
-              }
+            if (Array.isArray(v) && v.length > 0) {
+              nextReactions[k] = v.map(Number);
             }
           }
 
-          // If user didn't already have this emoji, add it
-          const hadThisEmoji = Array.isArray(curReactions[emoji]) && curReactions[emoji].some(id => Number(id) === uId);
-          if (!hadThisEmoji) {
+          const hadThisEmoji = Array.isArray(nextReactions[emoji]) && nextReactions[emoji].includes(uId);
+          if (hadThisEmoji) {
+            nextReactions[emoji] = nextReactions[emoji].filter((id) => id !== uId);
+            if (nextReactions[emoji].length === 0) {
+              delete nextReactions[emoji];
+            }
+          } else {
             if (!nextReactions[emoji]) nextReactions[emoji] = [];
             nextReactions[emoji].push(uId);
           }
@@ -539,6 +560,15 @@ export default function HorizonChatView({
       );
     };
 
+    const handleMessageEdited = (payload) => {
+      const mId = Number(payload?.messageId ?? payload?.id);
+      const newText = payload?.messageText ?? payload?.text;
+      if (!mId || !newText) return;
+      setMessages((prev) =>
+        prev.map((m) => (Number(m.id) === mId ? { ...m, text: newText, isEdited: true } : m))
+      );
+    };
+
     socket.on('new_message', handleNewMessage);
     socket.on('message_reacted', handleReactionUpdated);
     socket.on('message_reaction', handleReactionUpdated);
@@ -555,6 +585,7 @@ export default function HorizonChatView({
     socket.on('message_expired', handleMessageDeleted);
     socket.on('user_status_changed', handleStatusChanged);
     socket.on('media_viewed', handleMediaViewed);
+    socket.on('message_edited', handleMessageEdited);
 
     return () => {
       socket.off('new_message', handleNewMessage);
@@ -573,6 +604,7 @@ export default function HorizonChatView({
       socket.off('message_expired', handleMessageDeleted);
       socket.off('user_status_changed', handleStatusChanged);
       socket.off('media_viewed', handleMediaViewed);
+      socket.off('message_edited', handleMessageEdited);
     };
   }, [socket, partner?.id, user?.id]);
 
@@ -704,11 +736,22 @@ export default function HorizonChatView({
     }
   };
 
-  // 4. Send Text Message (with tempId reconciliation & reply support)
+  // 4. Send Text Message (with edit mode, tempId reconciliation & reply support)
   const handleSendMessage = (e) => {
     e?.preventDefault();
     const text = inputText.trim();
     if (!text || !socket) return;
+
+    if (editingMessage) {
+      const targetId = editingMessage.id;
+      setEditingMessage(null);
+      setInputText('');
+      setMessages((prev) =>
+        prev.map((m) => (Number(m.id) === Number(targetId) ? { ...m, text, isEdited: true } : m))
+      );
+      socket.emit('edit_message', { messageId: targetId, text });
+      return;
+    }
 
     const replyId = replyingToMessage?.id || null;
     setInputText('');
@@ -1091,6 +1134,18 @@ export default function HorizonChatView({
                 <div
                   id={`msg-${msg.id}`}
                   className={`horizon-bubble ${isMe ? 'outgoing' : 'incoming'} ${highlightedMsgId === Number(msg.id) ? 'highlighted' : ''}`}
+                  onPointerDown={() => startHoldReaction(msg)}
+                  onPointerUp={cancelHoldReaction}
+                  onPointerLeave={cancelHoldReaction}
+                  onPointerCancel={cancelHoldReaction}
+                  onContextMenu={(e) => {
+                    if (!msg.deletedForEveryone) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      cancelHoldReaction();
+                      setActiveReactionMenuId(activeReactionMenuId === msg.id ? null : msg.id);
+                    }
+                  }}
                   onDoubleClick={(e) => {
                     e.stopPropagation();
                     if (!msg.deletedForEveryone) {
@@ -1363,6 +1418,9 @@ export default function HorizonChatView({
 
                   {/* Metadata (Timestamp + Status Ticks + Message Options Trigger) */}
                   <div className="horizon-bubble-meta" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}>
+                    {msg.isEdited && !msg.deletedForEveryone && (
+                      <span style={{ fontStyle: 'italic', opacity: 0.75 }}>edited ·</span>
+                    )}
                     <span>{formatMessageTime(msg.createdAt)}</span>
 
                     {isMe && (
@@ -1535,6 +1593,36 @@ export default function HorizonChatView({
                         <span>Add Reaction</span>
                       </button>
 
+                      {/* 2b. Edit Message Action */}
+                      {isMe && !msg.deletedForEveryone && msg.attachmentType === 'NONE' && msg.text && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyingToMessage(null);
+                            setEditingMessage(msg);
+                            setInputText(msg.text);
+                            setActiveMessageMenuId(null);
+                          }}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: '#F8FAFC',
+                            padding: '6px 10px',
+                            textAlign: 'left',
+                            fontSize: '12px',
+                            cursor: 'pointer',
+                            borderRadius: '6px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px'
+                          }}
+                          onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
+                          onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
+                        >
+                          <span>Edit</span>
+                        </button>
+                      )}
+
                       {/* 3. Delete for me */}
                       <button
                         type="button"
@@ -1602,6 +1690,31 @@ export default function HorizonChatView({
           })
         )}
       </div>
+
+      {/* Edit Bar Preview */}
+      {editingMessage && (
+        <div className="horizon-reply-banner">
+          <div className="horizon-reply-banner-content">
+            <div className="horizon-reply-banner-author">
+              Editing message
+            </div>
+            <div className="horizon-reply-banner-snippet">
+              {editingMessage.text}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="horizon-reply-banner-close"
+            onClick={() => {
+              setEditingMessage(null);
+              setInputText('');
+            }}
+            title="Cancel edit"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
 
       {/* Reply Bar Preview (Above text input dock - no line-clamp / truncation so entire message is visible) */}
       {replyingToMessage && (

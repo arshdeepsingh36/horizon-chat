@@ -134,15 +134,17 @@
         android:id="@+id/tvReactionsBadge"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:background="@drawable/circle_avatar_bg"
-        android:backgroundTint="@color/surface_elevated"
+        android:background="@drawable/bg_reaction_pill"
+        android:elevation="4dp"
         android:textColor="@color/text_primary"
-        android:textSize="11sp"
-        android:paddingHorizontal="6dp"
-        android:paddingVertical="1dp"
+        android:textSize="12sp"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="3dp"
+        android:layout_marginTop="-6dp"
+        android:layout_marginEnd="6dp"
         android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="@+id/cardBubble"
+        app:layout_constraintTop_toBottomOf="@+id/cardBubble"
         app:layout_constraintEnd_toEndOf="@+id/cardBubble"
-        android:translationY="8dp" />
+        app:layout_constraintBottom_toBottomOf="parent" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

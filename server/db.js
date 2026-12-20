@@ -80,6 +80,7 @@ async function initSqlite() {
       sqliteDb.run(`ALTER TABLE messages ADD COLUMN r2_key TEXT;`, () => {});
       sqliteDb.run(`ALTER TABLE messages ADD COLUMN reactions TEXT DEFAULT '{}';`, () => {});
       sqliteDb.run(`ALTER TABLE messages ADD COLUMN is_pinned INTEGER DEFAULT 0;`, () => {});
+      sqliteDb.run(`ALTER TABLE messages ADD COLUMN is_edited INTEGER DEFAULT 0;`, () => {});
       sqliteDb.run(`ALTER TABLE messages ADD COLUMN deleted_for_everyone INTEGER DEFAULT 0;`, () => {});
       sqliteDb.run(`ALTER TABLE messages ADD COLUMN deleted_by_users TEXT DEFAULT '[]';`, () => {});
       sqliteDb.run(`ALTER TABLE messages ADD COLUMN read_at DATETIME;`, () => {});
@@ -193,6 +194,7 @@ export async function initDb() {
         ALTER TABLE messages ADD COLUMN IF NOT EXISTS r2_key TEXT;
         ALTER TABLE messages ADD COLUMN IF NOT EXISTS reactions TEXT DEFAULT '{}';
         ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT FALSE;
+        ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_edited BOOLEAN DEFAULT FALSE;
         ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_for_everyone BOOLEAN DEFAULT FALSE;
         ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_by_users TEXT DEFAULT '[]';
         ALTER TABLE messages ADD COLUMN IF NOT EXISTS read_at TIMESTAMP WITH TIME ZONE;
@@ -549,6 +551,7 @@ function formatMessage(r) {
   const id = Number(r.id);
 
   const isPinned = Boolean(r.is_pinned ?? r.isPinned);
+  const isEdited = Boolean(r.is_edited ?? r.isEdited);
   const deletedForEveryone = Boolean(r.deleted_for_everyone ?? r.deletedForEveryone);
 
   let reactions = {};
@@ -610,6 +613,8 @@ function formatMessage(r) {
     reactions,
     isPinned,
     is_pinned: isPinned,
+    isEdited,
+    is_edited: isEdited,
     deletedForEveryone,
     deleted_for_everyone: deletedForEveryone,
     deletedByUsers,
@@ -921,24 +926,17 @@ export async function toggleMessageReaction(messageId, userId, emoji) {
     }
   }
 
-  // If user already reacted with this emoji, toggle it off
+  // Toggle only the selected emoji for this user (keep all other reactions from both users)
   if (reactions[emoji] && Array.isArray(reactions[emoji]) && reactions[emoji].includes(uId)) {
     reactions[emoji] = reactions[emoji].filter(id => id !== uId);
     if (reactions[emoji].length === 0) {
       delete reactions[emoji];
     }
   } else {
-    // Remove user from any other emoji reactions first (WhatsApp style: 1 reaction per user)
-    for (const [e, users] of Object.entries(reactions)) {
-      if (Array.isArray(users)) {
-        reactions[e] = users.filter(id => id !== uId);
-        if (reactions[e].length === 0) {
-          delete reactions[e];
-        }
-      }
-    }
     if (!reactions[emoji]) reactions[emoji] = [];
-    reactions[emoji].push(uId);
+    if (!reactions[emoji].includes(uId)) {
+      reactions[emoji].push(uId);
+    }
   }
 
   const jsonStr = JSON.stringify(reactions);
@@ -1088,6 +1086,50 @@ export async function deleteMessage(messageId, userId, mode = 'me') {
         });
       });
     }
+  }
+}
+
+export async function editMessage(messageId, userId, newText) {
+  const cleanText = String(newText ?? '').trim();
+  if (!cleanText) return null;
+
+  let messageRow;
+  if (isPg) {
+    const res = await pgPool.query('SELECT * FROM messages WHERE id = $1', [messageId]);
+    messageRow = res.rows[0];
+  } else {
+    messageRow = await new Promise((resolve, reject) => {
+      sqliteDb.get('SELECT * FROM messages WHERE id = ?', [messageId], (err, row) => {
+        if (err) return reject(err);
+        resolve(row);
+      });
+    });
+  }
+
+  if (!messageRow) return null;
+  if (Number(messageRow.sender_id) !== Number(userId)) return { error: 'Unauthorized' };
+  if (messageRow.deleted_for_everyone) return { error: 'Cannot edit deleted message' };
+
+  if (isPg) {
+    const res = await pgPool.query(
+      'UPDATE messages SET message_text = $1, is_edited = TRUE WHERE id = $2 RETURNING *',
+      [cleanText, messageId]
+    );
+    return formatMessage(res.rows[0]);
+  } else {
+    return new Promise((resolve, reject) => {
+      sqliteDb.run(
+        'UPDATE messages SET message_text = ?, is_edited = 1 WHERE id = ?',
+        [cleanText, messageId],
+        function(err) {
+          if (err) return reject(err);
+          sqliteDb.get('SELECT * FROM messages WHERE id = ?', [messageId], (err2, row) => {
+            if (err2) return reject(err2);
+            resolve(formatMessage(row));
+          });
+        }
+      );
+    });
   }
 }
 

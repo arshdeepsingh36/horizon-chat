@@ -51,6 +51,7 @@ object MessageDispatchManager {
         fun onNewMessage(message: ChatMessage) {}
         fun onMessageStatusUpdated(messageId: Long, localClientId: String?, status: String) {}
         fun onMessageReactionUpdated(messageId: Long, reactions: Map<String, List<Int>>) {}
+        fun onMessageEdited(messageId: Long, newText: String, isEdited: Boolean) {}
         fun onMessagePinned(messageId: Long, isPinned: Boolean) {}
         fun onMessageDeleted(messageId: Long, deletedForEveryone: Boolean, deletedByUsers: List<Int>) {}
         fun onUserTyping(userId: Int, isTyping: Boolean) {}
@@ -233,6 +234,18 @@ object MessageDispatchManager {
                     }
                 }
 
+                on("message_edited") { args ->
+                    if (args.isNotEmpty()) {
+                        val data = args[0] as? JSONObject ?: return@on
+                        val mId = data.optLong("messageId", data.optLong("id", -1L))
+                        val newText = data.optString("messageText", data.optString("text", ""))
+                        val isEdited = data.optBoolean("isEdited", data.optBoolean("is_edited", true))
+                        if (mId > 0 && newText.isNotEmpty()) {
+                            listeners.forEach { it.onMessageEdited(mId, newText, isEdited) }
+                        }
+                    }
+                }
+
                 on("user_typing") { args ->
                     if (args.isNotEmpty()) {
                         val data = args[0] as? JSONObject ?: return@on
@@ -364,8 +377,6 @@ object MessageDispatchManager {
             }
         }
         globalSocket?.emit("message_reaction", payload)
-        globalSocket?.emit("toggle_reaction", payload)
-        globalSocket?.emit("add_reaction", payload)
     }
 
     fun emitDelete(messageId: Long, recipientId: Int = 0, deleteForEveryone: Boolean = false) {
@@ -381,6 +392,15 @@ object MessageDispatchManager {
         globalSocket?.emit("pin_message", JSONObject().apply {
             put("messageId", messageId)
             put("isPinned", isPinned)
+        })
+    }
+
+    fun emitEdit(messageId: Long, newText: String, recipientId: Int = 0) {
+        globalSocket?.emit("edit_message", JSONObject().apply {
+            put("messageId", messageId)
+            put("text", newText)
+            put("messageText", newText)
+            if (recipientId > 0) put("recipientId", recipientId)
         })
     }
 
@@ -446,6 +466,7 @@ object MessageDispatchManager {
         }
         val replyToId = if (json.has("reply_to_id") && !json.isNull("reply_to_id")) json.optLong("reply_to_id") else (if (json.has("replyToId") && !json.isNull("replyToId")) json.optLong("replyToId") else null)
         val createdAt = json.optString("created_at", json.optString("createdAt", ""))
+        val isEdited = json.optBoolean("isEdited", json.optBoolean("is_edited", false))
 
         val reactions = mutableMapOf<String, List<Int>>()
         val rxJson = json.optJSONObject("reactions")
@@ -473,6 +494,7 @@ object MessageDispatchManager {
             replyToId = replyToId,
             reactions = reactions,
             isPinned = isPinned,
+            isEdited = isEdited,
             deletedForEveryone = deletedForEveryone,
             localClientId = localClientId,
             createdAt = createdAt

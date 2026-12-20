@@ -11,7 +11,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.drawable.ColorDrawable
 import android.location.Location
 import android.location.LocationManager
 import android.media.MediaMetadataRetriever
@@ -24,6 +26,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.util.Base64
 import android.view.*
+import android.view.animation.OvershootInterpolator
 import android.webkit.MimeTypeMap
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
@@ -78,6 +81,7 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
     private var isViewOnceActive = false
     private val cachedMessageList = mutableListOf<ChatMessage>()
     private var activeQuotedMessage: ChatMessage? = null
+    private var activeEditingMessage: ChatMessage? = null
 
     // Typing Debounce
     private val typingHandler = Handler(Looper.getMainLooper())
@@ -350,7 +354,7 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
             onDocumentClicked = { docMsg -> openDocumentFile(docMsg) },
             onVideoClicked = { videoMsg -> launchVideoPlayer(videoMsg) },
             onReplyQuoteClicked = { quotedId -> handleJumpToMessage(quotedId) },
-            onMessageLongClicked = { msg, _ -> showReactionsAndContextMenu(msg) }
+            onMessageLongClicked = { msg, anchorView -> showReactionsAndContextMenu(msg, anchorView) }
         )
         binding.rvChatMessages.adapter = adapter
 
@@ -371,18 +375,31 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
             val text = binding.etMessage.text.toString().trim()
             if (text.isNotEmpty()) {
                 stopTyping()
-                val replyId = activeQuotedMessage?.id
-                clearActiveReply()
-                sendMessage(
-                    text = text,
-                    attachmentType = "NONE",
-                    attachmentUrl = null,
-                    thumbnailBlur = null,
-                    fileSizeBytes = 0,
-                    isViewOnce = false,
-                    replyToId = replyId
-                )
-                binding.etMessage.setText("")
+                val editingMsg = activeEditingMessage
+                if (editingMsg != null) {
+                    clearActiveReply()
+                    val idx = cachedMessageList.indexOfFirst { it.id == editingMsg.id }
+                    if (idx != -1) {
+                        cachedMessageList[idx].messageText = text
+                        cachedMessageList[idx].isEdited = true
+                    }
+                    adapter.updateMessageEdited(editingMsg.id, text, true)
+                    MessageDispatchManager.emitEdit(editingMsg.id, text, targetUserId)
+                    binding.etMessage.setText("")
+                } else {
+                    val replyId = activeQuotedMessage?.id
+                    clearActiveReply()
+                    sendMessage(
+                        text = text,
+                        attachmentType = "NONE",
+                        attachmentUrl = null,
+                        thumbnailBlur = null,
+                        fileSizeBytes = 0,
+                        isViewOnce = false,
+                        replyToId = replyId
+                    )
+                    binding.etMessage.setText("")
+                }
             }
         }
 
@@ -462,6 +479,7 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
     // REPLIES & PINNED BANNER HELPERS
     // ==========================================
     private fun setReplyMessage(msg: ChatMessage) {
+        activeEditingMessage = null
         activeQuotedMessage = msg
         binding.layoutReplyPreview.visibility = View.VISIBLE
         val authorName = if (msg.senderId == currentUserId) "You" else (targetDisplayName.ifEmpty { "@$targetUsername" })
@@ -495,8 +513,20 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
         }
     }
 
+    private fun setEditMessage(msg: ChatMessage) {
+        activeQuotedMessage = null
+        activeEditingMessage = msg
+        binding.layoutReplyPreview.visibility = View.VISIBLE
+        binding.tvReplyAuthor.text = "Editing message"
+        binding.tvReplySnippet.text = msg.messageText ?: ""
+        binding.etMessage.setText(msg.messageText ?: "")
+        binding.etMessage.setSelection(binding.etMessage.text?.length ?: 0)
+        binding.etMessage.requestFocus()
+    }
+
     private fun clearActiveReply() {
         activeQuotedMessage = null
+        activeEditingMessage = null
         binding.layoutReplyPreview.visibility = View.GONE
     }
 
@@ -518,48 +548,148 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
     }
 
     // ==========================================
-    // LONG PRESS REACTION & CONTEXT MENU (TASK 3)
+    // LONG PRESS REACTION & CONTEXT MENU (HOLD-TO-REACT)
     // ==========================================
-    private fun showReactionsAndContextMenu(msg: ChatMessage) {
+    private fun applyOptimisticReaction(messageId: Long, emoji: String) {
+        val idx = cachedMessageList.indexOfFirst { it.id == messageId }
+        if (idx == -1) return
+        val currentMap = cachedMessageList[idx].reactions
+        val nextMap = mutableMapOf<String, List<Int>>()
+
+        for ((k, users) in currentMap) {
+            if (users.isNotEmpty()) {
+                nextMap[k] = users.toList()
+            }
+        }
+
+        val currentUsers = nextMap[emoji]?.toMutableList() ?: mutableListOf()
+        if (currentUsers.contains(currentUserId)) {
+            currentUsers.removeAll { it == currentUserId }
+            if (currentUsers.isEmpty()) {
+                nextMap.remove(emoji)
+            } else {
+                nextMap[emoji] = currentUsers
+            }
+        } else {
+            currentUsers.add(currentUserId)
+            nextMap[emoji] = currentUsers
+        }
+
+        cachedMessageList[idx].reactions = nextMap
+        adapter.updateMessageReaction(messageId, nextMap)
+    }
+
+    private fun showReactionsAndContextMenu(msg: ChatMessage, anchorView: View? = null) {
         triggerHapticFeedback()
 
-        val bottomSheet = BottomSheetDialog(this)
+        val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
         val menuBinding = DialogMessageContextMenuBinding.inflate(layoutInflater)
-        bottomSheet.setContentView(menuBinding.root)
+
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#99000000"))
+            setOnClickListener { dialog.dismiss() }
+        }
+
+        val density = resources.displayMetrics.density
+        val horizontalMargin = (16 * density).toInt()
+        val cardParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            leftMargin = horizontalMargin
+            rightMargin = horizontalMargin
+        }
+
+        if (anchorView != null) {
+            val loc = IntArray(2)
+            anchorView.getLocationOnScreen(loc)
+            val screenHeight = resources.displayMetrics.heightPixels
+            val estimatedMenuHeight = (360 * density).toInt()
+            val preferredTop = (loc[1] - (72 * density).toInt())
+                .coerceIn((48 * density).toInt(), (screenHeight - estimatedMenuHeight).coerceAtLeast((48 * density).toInt()))
+            cardParams.gravity = Gravity.TOP
+            cardParams.topMargin = preferredTop
+        } else {
+            cardParams.gravity = Gravity.CENTER
+        }
+
+        menuBinding.root.setOnClickListener { /* Consume clicks inside menu card */ }
+        overlay.addView(menuBinding.root, cardParams)
+        dialog.setContentView(overlay)
+        dialog.window?.apply {
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
 
         // Setup reactions strictly for 👍, ❤️, 😂, 😮, 😢, 🙏
-        val emojis = mapOf(
-            menuBinding.btnReactionThumbsUp to "👍",
-            menuBinding.btnReactionHeart to "❤️",
-            menuBinding.btnReactionJoy to "😂",
-            menuBinding.btnReactionSurprised to "😮",
-            menuBinding.btnReactionCry to "😢",
-            menuBinding.btnReactionPray to "🙏"
-        )
+        if (msg.deletedForEveryone) {
+            menuBinding.layoutReactionsBar.visibility = View.GONE
+        } else {
+            menuBinding.layoutReactionsBar.visibility = View.VISIBLE
+            val emojis = mapOf(
+                menuBinding.btnReactionThumbsUp to "👍",
+                menuBinding.btnReactionHeart to "❤️",
+                menuBinding.btnReactionJoy to "😂",
+                menuBinding.btnReactionSurprised to "😮",
+                menuBinding.btnReactionCry to "😢",
+                menuBinding.btnReactionPray to "🙏"
+            )
 
-        emojis.forEach { (view, emoji) ->
-            view.setOnClickListener {
-                triggerHapticFeedback()
-                MessageDispatchManager.emitReaction(msg.id, emoji, targetUserId)
-                bottomSheet.dismiss()
+            emojis.forEach { (view, emoji) ->
+                val isReactedByMe = msg.reactions[emoji]?.contains(currentUserId) == true
+                if (isReactedByMe) {
+                    view.setBackgroundResource(R.drawable.bg_reaction_active)
+                    view.scaleX = 1.15f
+                    view.scaleY = 1.15f
+                }
+
+                view.setOnClickListener {
+                    triggerHapticFeedback()
+                    applyOptimisticReaction(msg.id, emoji)
+                    MessageDispatchManager.emitReaction(msg.id, emoji, targetUserId)
+                    dialog.dismiss()
+                }
             }
+
+            // WhatsApp/Telegram-style pop-in animation for the reaction pill
+            menuBinding.layoutReactionsBar.scaleX = 0.85f
+            menuBinding.layoutReactionsBar.scaleY = 0.85f
+            menuBinding.layoutReactionsBar.alpha = 0f
+            menuBinding.layoutReactionsBar.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(180)
+                .setInterpolator(OvershootInterpolator(1.4f))
+                .start()
         }
 
         // 1. Reply / Quote
         menuBinding.btnActionReply.setOnClickListener {
-            bottomSheet.dismiss()
+            dialog.dismiss()
             setReplyMessage(msg)
         }
 
+        // 1b. Edit Message (Sender only, non-deleted text messages)
+        if (msg.senderId == currentUserId && !msg.deletedForEveryone && msg.attachmentType == "NONE" && !msg.messageText.isNullOrEmpty()) {
+            menuBinding.btnActionEdit.visibility = View.VISIBLE
+            menuBinding.btnActionEdit.setOnClickListener {
+                dialog.dismiss()
+                setEditMessage(msg)
+            }
+        } else {
+            menuBinding.btnActionEdit.visibility = View.GONE
+        }
+
         // 2. Copy Text
-        if (!msg.messageText.isNullOrEmpty() && msg.attachmentType == "NONE") {
+        if (!msg.messageText.isNullOrEmpty() && msg.attachmentType == "NONE" && !msg.deletedForEveryone) {
             menuBinding.btnActionCopy.visibility = View.VISIBLE
             menuBinding.btnActionCopy.setOnClickListener {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = ClipData.newPlainText("Horizon Message", msg.messageText)
                 clipboard.setPrimaryClip(clip)
                 Toast.makeText(this, "Message copied to clipboard", Toast.LENGTH_SHORT).show()
-                bottomSheet.dismiss()
+                dialog.dismiss()
             }
         } else {
             menuBinding.btnActionCopy.visibility = View.GONE
@@ -569,12 +699,12 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
         menuBinding.tvPinActionLabel.text = if (msg.isPinned) "Unpin Message" else "Pin Message"
         menuBinding.btnActionPin.setOnClickListener {
             MessageDispatchManager.emitPin(msg.id, !msg.isPinned)
-            bottomSheet.dismiss()
+            dialog.dismiss()
         }
 
         // 4. Forward
         menuBinding.btnActionForward.setOnClickListener {
-            bottomSheet.dismiss()
+            dialog.dismiss()
             showForwardDialog(msg)
         }
 
@@ -582,7 +712,7 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
         if (msg.attachmentType in listOf("IMAGE", "VIDEO", "DOCUMENT", "AUDIO") && !msg.attachmentUrl.isNullOrEmpty()) {
             menuBinding.btnActionSave.visibility = View.VISIBLE
             menuBinding.btnActionSave.setOnClickListener {
-                bottomSheet.dismiss()
+                dialog.dismiss()
                 saveMediaToDownloads(msg)
             }
         } else {
@@ -591,11 +721,11 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
 
         // 6. Delete
         menuBinding.btnActionDelete.setOnClickListener {
-            bottomSheet.dismiss()
+            dialog.dismiss()
             showDeleteDialog(msg)
         }
 
-        bottomSheet.show()
+        dialog.show()
     }
 
     private fun showDeleteDialog(msg: ChatMessage) {
@@ -1626,6 +1756,17 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
                 cachedMessageList[idx].reactions = reactions
             }
             adapter.updateMessageReaction(messageId, reactions)
+        }
+    }
+
+    override fun onMessageEdited(messageId: Long, newText: String, isEdited: Boolean) {
+        runOnUiThread {
+            val idx = cachedMessageList.indexOfFirst { it.id == messageId }
+            if (idx != -1) {
+                cachedMessageList[idx].messageText = newText
+                cachedMessageList[idx].isEdited = isEdited
+            }
+            adapter.updateMessageEdited(messageId, newText, isEdited)
         }
     }
 

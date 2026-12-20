@@ -45,6 +45,9 @@ data class ChatMessage(
     @SerializedName("is_pinned")
     var isPinned: Boolean = false,
 
+    @SerializedName("is_edited")
+    var isEdited: Boolean = false,
+
     @SerializedName("deleted_for_everyone")
     var deletedForEveryone: Boolean = false,
 

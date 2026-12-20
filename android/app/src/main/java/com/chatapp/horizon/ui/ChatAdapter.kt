@@ -215,6 +215,15 @@ class ChatAdapter(
         }
     }
 
+    fun updateMessageEdited(messageId: Long, newText: String, isEdited: Boolean = true) {
+        val index = messages.indexOfFirst { it.id == messageId }
+        if (index != -1) {
+            messages[index].messageText = newText
+            messages[index].isEdited = isEdited
+            notifyItemChanged(index)
+        }
+    }
+
     fun findMessageById(messageId: Long): ChatMessage? {
         return messages.find { it.id == messageId }
     }
@@ -280,6 +289,23 @@ class ChatAdapter(
             is VoiceViewHolder -> holder.bind(msg, isSent, msg.id == activePlayingMsgId && activeMediaPlayer?.isPlaying == true)
             is LocationViewHolder -> holder.bind(msg, isSent)
             is DocViewHolder -> holder.bind(msg, isSent, onDocumentClicked)
+        }
+
+        // Ensure clickable child views (images, video, voice, docs, badges) propagate long-press
+        attachLongClickRecursively(holder.itemView) {
+            onMessageLongClicked(msg, holder.itemView)
+            true
+        }
+    }
+
+    private fun attachLongClickRecursively(view: View, listener: View.OnLongClickListener) {
+        if (view.isClickable) {
+            view.setOnLongClickListener(listener)
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                attachLongClickRecursively(view.getChildAt(i), listener)
+            }
         }
     }
 
@@ -482,7 +508,8 @@ class ChatAdapter(
                 binding.tvMessageBody.setTextColor(ContextCompat.getColor(itemView.context, R.color.text_primary))
             }
 
-            binding.tvTimestamp.text = TimeFormatHelper.formatMessageTime(msg.createdAt)
+            val timeStr = TimeFormatHelper.formatMessageTime(msg.createdAt)
+            binding.tvTimestamp.text = if (msg.isEdited && !msg.deletedForEveryone) "edited · $timeStr" else timeStr
             updateTicks(binding.ivTicks, msg.status)
 
             binding.layoutPinned.visibility = if (msg.isPinned) View.VISIBLE else View.GONE
@@ -504,8 +531,10 @@ class ChatAdapter(
             if (rxText.isNotEmpty()) {
                 binding.tvReactionsBadge.text = rxText
                 binding.tvReactionsBadge.visibility = View.VISIBLE
+                binding.tvReactionsBadge.setOnClickListener { binding.root.performLongClick() }
             } else {
                 binding.tvReactionsBadge.visibility = View.GONE
+                binding.tvReactionsBadge.setOnClickListener(null)
             }
         }
     }
@@ -522,7 +551,8 @@ class ChatAdapter(
                 binding.tvReceivedMessageBody.setTextColor(ContextCompat.getColor(itemView.context, R.color.text_primary))
             }
 
-            binding.tvReceivedTimestamp.text = TimeFormatHelper.formatMessageTime(msg.createdAt)
+            val timeStr = TimeFormatHelper.formatMessageTime(msg.createdAt)
+            binding.tvReceivedTimestamp.text = if (msg.isEdited && !msg.deletedForEveryone) "edited · $timeStr" else timeStr
 
             binding.layoutReceivedPinned.visibility = if (msg.isPinned) View.VISIBLE else View.GONE
 
@@ -543,8 +573,10 @@ class ChatAdapter(
             if (rxText.isNotEmpty()) {
                 binding.tvReceivedReactionsBadge.text = rxText
                 binding.tvReceivedReactionsBadge.visibility = View.VISIBLE
+                binding.tvReceivedReactionsBadge.setOnClickListener { binding.root.performLongClick() }
             } else {
                 binding.tvReceivedReactionsBadge.visibility = View.GONE
+                binding.tvReceivedReactionsBadge.setOnClickListener(null)
             }
         }
     }

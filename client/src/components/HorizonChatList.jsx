@@ -34,7 +34,7 @@ export default function HorizonChatList({
   const [showNewChatModal, setShowNewChatModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [searchUsername, setSearchUsername] = useState('');
-  const [lookupResult, setLookupResult] = useState(null);
+  const [lookupResult, setLookupResult] = useState([]);
   const [lookupError, setLookupError] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
 
@@ -162,7 +162,7 @@ export default function HorizonChatList({
     e?.preventDefault();
     const clean = searchUsername.trim().toLowerCase().replace(/^@/, '');
     setLookupError('');
-    setLookupResult(null);
+    setLookupResult([]);
 
     if (!clean) {
       setLookupError('Enter a username to search.');
@@ -176,6 +176,17 @@ export default function HorizonChatList({
 
     setLookingUp(true);
     try {
+      const searchRes = await fetch(`${apiBaseUrl}/api/users/search?q=${encodeURIComponent(clean)}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (searchRes.ok) {
+        const users = await searchRes.json();
+        if (Array.isArray(users) && users.length > 0) {
+          setLookupResult(users);
+          return;
+        }
+      }
+
       const res = await fetch(`${apiBaseUrl}/api/users/lookup?username=${encodeURIComponent(clean)}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -184,7 +195,7 @@ export default function HorizonChatList({
         setLookupError(data.error || 'User not found in Horizon directory.');
         return;
       }
-      setLookupResult(data);
+      setLookupResult([data]);
     } catch (err) {
       console.error('[LOOKUP ERROR]', err);
       setLookupError('Network error connecting to directory.');
@@ -196,7 +207,7 @@ export default function HorizonChatList({
   const handleStartChatWith = (partner) => {
     setShowNewChatModal(false);
     setSearchUsername('');
-    setLookupResult(null);
+    setLookupResult([]);
     setLookupError('');
     onSelectChat(partner);
   };
@@ -647,7 +658,7 @@ export default function HorizonChatList({
                 onClick={() => {
                   setShowNewChatModal(false);
                   setSearchUsername('');
-                  setLookupResult(null);
+                  setLookupResult([]);
                   setLookupError('');
                 }}
                 style={{ background: 'none', border: 'none', color: 'var(--color-text-muted)', cursor: 'pointer' }}
@@ -680,58 +691,62 @@ export default function HorizonChatList({
                 </div>
               )}
 
-              {lookupResult && (
-                <div
-                  style={{
-                    backgroundColor: 'var(--color-surface)',
-                    border: '1px solid rgba(245, 158, 11, 0.35)',
-                    borderRadius: '12px',
-                    padding: '12px 14px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    marginTop: '4px'
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div className={`horizon-cell-avatar ${lookupResult.online ? 'online' : ''}`} style={{ width: '40px', height: '40px', fontSize: '15px' }}>
-                      {(lookupResult.avatar_url || lookupResult.avatarUrl) && !failedAvatars[lookupResult.avatar_url || lookupResult.avatarUrl] ? (
-                        <img
-                          src={lookupResult.avatar_url || lookupResult.avatarUrl}
-                          alt={lookupResult.username}
-                          className="horizon-avatar-img"
-                          onError={() => handleAvatarError(lookupResult.avatar_url || lookupResult.avatarUrl)}
-                        />
-                      ) : (
-                        lookupResult.username.slice(0, 2).toUpperCase()
-                      )}
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 700, color: 'var(--color-text-primary)', fontSize: '15px' }}>
-                        @{lookupResult.username}
+              {Array.isArray(lookupResult) && lookupResult.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '220px', overflowY: 'auto', marginTop: '4px' }}>
+                  {lookupResult.map((foundUser) => (
+                    <div
+                      key={foundUser.id}
+                      style={{
+                        backgroundColor: 'var(--color-surface)',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        borderRadius: '12px',
+                        padding: '12px 14px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div className={`horizon-cell-avatar ${foundUser.online ? 'online' : ''}`} style={{ width: '40px', height: '40px', fontSize: '15px' }}>
+                          {(foundUser.avatar_url || foundUser.avatarUrl) && !failedAvatars[foundUser.avatar_url || foundUser.avatarUrl] ? (
+                            <img
+                              src={foundUser.avatar_url || foundUser.avatarUrl}
+                              alt={foundUser.username}
+                              className="horizon-avatar-img"
+                              onError={() => handleAvatarError(foundUser.avatar_url || foundUser.avatarUrl)}
+                            />
+                          ) : (
+                            foundUser.username.slice(0, 2).toUpperCase()
+                          )}
+                        </div>
+                        <div>
+                          <div style={{ fontWeight: 700, color: 'var(--color-text-primary)', fontSize: '15px' }}>
+                            @{foundUser.username}
+                          </div>
+                          <div style={{ fontSize: '11px', color: foundUser.online ? 'var(--color-accent-amber)' : 'var(--color-text-muted)' }}>
+                            {foundUser.online ? 'Online now' : 'Offline'}
+                          </div>
+                        </div>
                       </div>
-                      <div style={{ fontSize: '11px', color: lookupResult.online ? 'var(--color-accent-amber)' : 'var(--color-text-muted)' }}>
-                        {lookupResult.online ? 'Online now' : 'Offline'}
-                      </div>
-                    </div>
-                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleStartChatWith(lookupResult)}
-                    style={{
-                      backgroundColor: 'var(--color-accent-amber)',
-                      color: '#0E1626',
-                      border: 'none',
-                      padding: '7px 14px',
-                      borderRadius: '8px',
-                      fontWeight: 700,
-                      fontSize: '12px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    Open Chat
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStartChatWith(foundUser)}
+                        style={{
+                          backgroundColor: 'var(--color-accent-amber)',
+                          color: '#0E1626',
+                          border: 'none',
+                          padding: '7px 14px',
+                          borderRadius: '8px',
+                          fontWeight: 700,
+                          fontSize: '12px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Open Chat
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
 
