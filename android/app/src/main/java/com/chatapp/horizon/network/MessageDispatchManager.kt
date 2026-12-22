@@ -14,6 +14,36 @@ object MessageDispatchManager {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val pendingQueue = CopyOnWriteArrayList<ChatMessage>()
     private val listeners = CopyOnWriteArrayList<MessageEventListener>()
+    private val callListeners = CopyOnWriteArrayList<CallEventListener>()
+    private var incomingCallLauncher: ((JSONObject) -> Unit)? = null
+    @Volatile var isInActiveCall: Boolean = false
+
+    interface CallEventListener {
+        fun onCallAccepted(data: JSONObject) {}
+        fun onCallRejected(data: JSONObject) {}
+        fun onCallOffer(data: JSONObject) {}
+        fun onCallAnswer(data: JSONObject) {}
+        fun onCallIceCandidate(data: JSONObject) {}
+        fun onCallEnded(data: JSONObject) {}
+        fun onCallBusy(data: JSONObject) {}
+        fun onCallUnavailable(data: JSONObject) {}
+    }
+
+    fun addCallListener(listener: CallEventListener) {
+        if (!callListeners.contains(listener)) callListeners.add(listener)
+    }
+
+    fun removeCallListener(listener: CallEventListener) {
+        callListeners.remove(listener)
+    }
+
+    fun setIncomingCallLauncher(launcher: ((JSONObject) -> Unit)?) {
+        incomingCallLauncher = launcher
+    }
+
+    fun emitCallEvent(event: String, payload: JSONObject) {
+        globalSocket?.emit(event, payload)
+    }
 
     private var globalSocket: Socket? = null
     private var activeAuthToken: String = ""
@@ -244,6 +274,50 @@ object MessageDispatchManager {
                             listeners.forEach { it.onMessageEdited(mId, newText, isEdited) }
                         }
                     }
+                }
+
+                on("call_invite") { args ->
+                    val data = args.firstOrNull() as? JSONObject ?: return@on
+                    if (isInActiveCall) {
+                        val fromId = data.optInt("fromUserId", 0)
+                        if (fromId > 0) {
+                            emit("call_busy", JSONObject().apply { put("targetUserId", fromId) })
+                        }
+                    } else {
+                        incomingCallLauncher?.invoke(data)
+                    }
+                }
+                on("call_accept") { args ->
+                    val data = args.firstOrNull() as? JSONObject ?: return@on
+                    callListeners.forEach { it.onCallAccepted(data) }
+                }
+                on("call_reject") { args ->
+                    val data = args.firstOrNull() as? JSONObject ?: return@on
+                    callListeners.forEach { it.onCallRejected(data) }
+                }
+                on("call_offer") { args ->
+                    val data = args.firstOrNull() as? JSONObject ?: return@on
+                    callListeners.forEach { it.onCallOffer(data) }
+                }
+                on("call_answer") { args ->
+                    val data = args.firstOrNull() as? JSONObject ?: return@on
+                    callListeners.forEach { it.onCallAnswer(data) }
+                }
+                on("call_ice") { args ->
+                    val data = args.firstOrNull() as? JSONObject ?: return@on
+                    callListeners.forEach { it.onCallIceCandidate(data) }
+                }
+                on("call_end") { args ->
+                    val data = args.firstOrNull() as? JSONObject ?: return@on
+                    callListeners.forEach { it.onCallEnded(data) }
+                }
+                on("call_busy") { args ->
+                    val data = args.firstOrNull() as? JSONObject ?: return@on
+                    callListeners.forEach { it.onCallBusy(data) }
+                }
+                on("call_unavailable") { args ->
+                    val data = args.firstOrNull() as? JSONObject ?: return@on
+                    callListeners.forEach { it.onCallUnavailable(data) }
                 }
 
                 on("user_typing") { args ->

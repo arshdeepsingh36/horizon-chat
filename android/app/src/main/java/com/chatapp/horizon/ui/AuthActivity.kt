@@ -12,7 +12,9 @@ import com.chatapp.horizon.models.AuthRequest
 import com.chatapp.horizon.network.ApiClient
 import com.chatapp.horizon.utils.AppThemeHelper
 import com.chatapp.horizon.utils.GreetingHelper
+import com.chatapp.horizon.utils.NetworkErrorHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -32,6 +34,11 @@ class AuthActivity : AppCompatActivity() {
         AppThemeHelper.applyWindowBars(window, theme)
         AppThemeHelper.applyBackground(binding.root, theme)
         binding.tvLoginGreeting.text = GreetingHelper.getGreeting(null)
+
+        // Pre-warm server in background to reduce cold-start delay
+        lifecycleScope.launch(Dispatchers.IO) {
+            try { ApiClient.apiService.pingHealth() } catch (_: Exception) {}
+        }
 
         // Check if already authenticated
         val savedToken = prefs.getString("token", null)
@@ -81,21 +88,20 @@ class AuthActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
+            binding.tvAuthError.visibility = android.view.View.GONE
             binding.btnLogin.isEnabled = false
             binding.btnLogin.text = "Connecting..."
 
             lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    val request = AuthRequest(username, password)
-                    val response = if (isRegisterMode) {
-                        ApiClient.apiService.register(request)
-                    } else {
-                        ApiClient.apiService.login(request)
-                    }
-
-                    withContext(Dispatchers.Main) {
-                        binding.btnLogin.isEnabled = true
-                        binding.btnLogin.text = if (isRegisterMode) "Create Account" else "Sign In"
+                var lastError: String? = null
+                val request = AuthRequest(username, password)
+                for (attempt in 1..2) {
+                    try {
+                        val response = if (isRegisterMode) {
+                            ApiClient.apiService.register(request)
+                        } else {
+                            ApiClient.apiService.login(request)
+                        }
 
                         if (response.isSuccessful && response.body() != null) {
                             val body = response.body()!!
@@ -108,18 +114,42 @@ class AuthActivity : AppCompatActivity() {
                                 .putBoolean("is_admin", body.user.isAdmin)
                                 .apply()
 
-                            goToChatList(body.token, body.user.id, body.user.username, body.user.isAdmin)
+                            withContext(Dispatchers.Main) {
+                                binding.btnLogin.isEnabled = true
+                                binding.btnLogin.text = if (isRegisterMode) "Create Account" else "Sign In"
+                                goToChatList(body.token, body.user.id, body.user.username, body.user.isAdmin)
+                            }
+                            return@launch
                         } else {
-                            val err = response.errorBody()?.string() ?: "Authentication failed"
-                            Toast.makeText(this@AuthActivity, "Error: $err", Toast.LENGTH_LONG).show()
+                            val rawErr = response.errorBody()?.string()
+                            lastError = NetworkErrorHelper.formatHttpError(response.code(), rawErr, "Authentication failed")
+                            if (attempt == 1 && NetworkErrorHelper.isTransientColdStart(httpCode = response.code())) {
+                                withContext(Dispatchers.Main) {
+                                    binding.btnLogin.text = "Waking up server..."
+                                }
+                                delay(2500L)
+                                continue
+                            }
+                            break
                         }
+                    } catch (e: Exception) {
+                        lastError = NetworkErrorHelper.formatException(e)
+                        if (attempt == 1 && NetworkErrorHelper.isTransientColdStart(error = e)) {
+                            withContext(Dispatchers.Main) {
+                                binding.btnLogin.text = "Waking up server..."
+                            }
+                            delay(2500L)
+                            continue
+                        }
+                        break
                     }
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        binding.btnLogin.isEnabled = true
-                        binding.btnLogin.text = if (isRegisterMode) "Create Account" else "Sign In"
-                        Toast.makeText(this@AuthActivity, "Connection error: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                    }
+                }
+
+                withContext(Dispatchers.Main) {
+                    binding.btnLogin.isEnabled = true
+                    binding.btnLogin.text = if (isRegisterMode) "Create Account" else "Sign In"
+                    binding.tvAuthError.text = lastError ?: "Authentication failed. Please try again."
+                    binding.tvAuthError.visibility = android.view.View.VISIBLE
                 }
             }
         }

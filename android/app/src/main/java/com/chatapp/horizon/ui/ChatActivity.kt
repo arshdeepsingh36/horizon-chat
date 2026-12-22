@@ -219,6 +219,9 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
         applySavedChatWallpaper()
         MessageDispatchManager.setCurrentUser(currentUserId)
         MessageDispatchManager.setActivePartner(targetUserId)
+        MessageDispatchManager.setIncomingCallLauncher { invite ->
+            runOnUiThread { CallActivity.launchIncoming(this, invite) }
+        }
         if (authToken.isNotEmpty()) {
             MessageDispatchManager.emitBatchRead(targetUserId)
             silentSyncRecentMessages()
@@ -326,6 +329,26 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
         binding.tvRecipientName.setOnClickListener(openProfileListener)
         binding.tvPresence.setOnClickListener(openProfileListener)
         binding.btnInfoProfile.setOnClickListener(openProfileListener)
+
+        binding.btnVoiceCall.setOnClickListener {
+            CallActivity.launchOutgoing(
+                context = this,
+                targetUserId = targetUserId,
+                targetName = targetDisplayName,
+                targetAvatar = targetAvatarUrl,
+                isVideo = false
+            )
+        }
+
+        binding.btnVideoCall.setOnClickListener {
+            CallActivity.launchOutgoing(
+                context = this,
+                targetUserId = targetUserId,
+                targetName = targetDisplayName,
+                targetAvatar = targetAvatarUrl,
+                isVideo = true
+            )
+        }
 
         // Quoted Reply cancel button
         binding.btnCancelReply.setOnClickListener {
@@ -2009,27 +2032,49 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
     private fun loadInitialMessages() {
         if (authToken.isEmpty()) return
         lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val response = ApiClient.apiService.getMessages(
-                    token = "Bearer $authToken",
-                    targetUserId = targetUserId,
-                    limit = 100
-                )
-                if (response.isSuccessful && response.body() != null) {
-                    val list = response.body()!!.sortedBy { it.id }
-                    withContext(Dispatchers.Main) {
-                        cachedMessageList.clear()
-                        cachedMessageList.addAll(list)
-                        adapter.setMessages(list)
-                        if (adapter.itemCount > 0) {
-                            binding.rvChatMessages.scrollToPosition(adapter.itemCount - 1)
+            var lastError: String? = null
+            for (attempt in 1..2) {
+                try {
+                    val response = ApiClient.apiService.getMessages(
+                        token = "Bearer $authToken",
+                        targetUserId = targetUserId,
+                        limit = 100
+                    )
+                    if (response.isSuccessful && response.body() != null) {
+                        val list = response.body()!!.sortedBy { it.id }
+                        withContext(Dispatchers.Main) {
+                            cachedMessageList.clear()
+                            cachedMessageList.addAll(list)
+                            adapter.setMessages(list)
+                            if (adapter.itemCount > 0) {
+                                binding.rvChatMessages.scrollToPosition(adapter.itemCount - 1)
+                            }
+                            updatePinnedBannerUI()
+                            MessageDispatchManager.emitBatchRead(targetUserId)
                         }
-                        updatePinnedBannerUI()
-                        MessageDispatchManager.emitBatchRead(targetUserId)
+                        return@launch
+                    } else {
+                        val rawErr = response.errorBody()?.string()
+                        lastError = com.chatapp.horizon.utils.NetworkErrorHelper.formatHttpError(response.code(), rawErr, "Could not load messages")
+                        if (attempt == 1 && com.chatapp.horizon.utils.NetworkErrorHelper.isTransientColdStart(httpCode = response.code())) {
+                            kotlinx.coroutines.delay(2000L)
+                            continue
+                        }
+                        break
                     }
+                } catch (e: Exception) {
+                    lastError = com.chatapp.horizon.utils.NetworkErrorHelper.formatException(e)
+                    if (attempt == 1 && com.chatapp.horizon.utils.NetworkErrorHelper.isTransientColdStart(error = e)) {
+                        kotlinx.coroutines.delay(2000L)
+                        continue
+                    }
+                    break
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
+            }
+            if (lastError != null && cachedMessageList.isEmpty()) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@ChatActivity, lastError, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }

@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
@@ -85,6 +87,12 @@
         <activity
             android:name="com.chatapp.horizon.ui.ThemePickerActivity"
             android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name="com.chatapp.horizon.ui.CallActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
             android:screenOrientation="portrait" />
 
     </application>

@@ -11,6 +11,9 @@ import java.util.concurrent.TimeUnit
 
 interface ApiService {
 
+    @GET("api/health")
+    suspend fun pingHealth(): Response<GenericResponse>
+
     @POST("api/auth/register")
     suspend fun register(@Body request: AuthRequest): Response<AuthResponse>
 
@@ -171,13 +174,14 @@ object ApiClient {
     var BASE_URL = "https://horizon-chat-1.onrender.com/"
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
+        level = HttpLoggingInterceptor.Level.BASIC
     }
 
     private val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(60, TimeUnit.SECONDS) // 60s cold start timeout (Rules Section 1)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .writeTimeout(120, TimeUnit.SECONDS)
+        .connectTimeout(60, TimeUnit.SECONDS) // 60s cold start timeout
+        .readTimeout(90, TimeUnit.SECONDS)
+        .writeTimeout(90, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .addInterceptor(loggingInterceptor)
         .build()
 

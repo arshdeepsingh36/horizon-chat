@@ -103,19 +103,48 @@
                         android:layout_height="wrap_content"
                         android:text="offline"
                         android:textColor="@color/text_muted"
-                        android:textSize="12sp"
-                        android:singleLine="true" />
+                        android:textSize="11sp"
+                        android:singleLine="true"
+                        android:ellipsize="end" />
 
                 </LinearLayout>
 
             </LinearLayout>
 
+            <!-- Action: Voice Call -->
+            <ImageView
+                android:id="@+id/btnVoiceCall"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:padding="7dp"
+                android:src="@drawable/ic_call"
+                android:background="@drawable/bg_mate_icon_btn"
+                app:tint="@color/text_primary"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Voice Call" />
+
+            <!-- Action: Video Call -->
+            <ImageView
+                android:id="@+id/btnVideoCall"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="4dp"
+                android:padding="7dp"
+                android:src="@drawable/ic_video_call"
+                android:background="@drawable/bg_mate_icon_btn"
+                app:tint="@color/text_primary"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Video Call" />
+
             <!-- Action: Search in Conversation -->
             <ImageView
                 android:id="@+id/btnSearchChat"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:padding="10dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="4dp"
+                android:padding="7dp"
                 android:src="@drawable/ic_search"
                 android:background="@drawable/bg_mate_icon_btn"
                 app:tint="@color/text_primary" />
@@ -123,10 +152,10 @@
             <!-- Action: View Full Contact Profile -->
             <ImageView
                 android:id="@+id/btnInfoProfile"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginStart="8dp"
-                android:padding="10dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="4dp"
+                android:padding="7dp"
                 android:src="@drawable/ic_info"
                 android:background="@drawable/bg_mate_icon_btn"
                 app:tint="@color/text_primary" />

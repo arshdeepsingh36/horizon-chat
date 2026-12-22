@@ -1467,6 +1467,36 @@ io.on('connection', (socket) => {
   socket.on('mark_delivered', handleDelivered);
   socket.on('message_delivered', handleDelivered);
 
+  // WebRTC 1-on-1 Voice & Video Call Signaling Relay
+  const relayCallEvent = (eventName, payload) => {
+    const targetId = Number(payload?.targetUserId || payload?.toUserId);
+    if (!targetId) return false;
+    const enriched = { ...payload, fromUserId: userId };
+    const targetSockets = onlineUsers.get(targetId);
+    if (targetSockets && targetSockets.size > 0) {
+      targetSockets.forEach(sockId => io.to(sockId).emit(eventName, enriched));
+      return true;
+    }
+    return false;
+  };
+
+  socket.on('call_invite', (payload) => {
+    const delivered = relayCallEvent('call_invite', payload);
+    if (!delivered) {
+      socket.emit('call_unavailable', {
+        targetUserId: Number(payload?.targetUserId || payload?.toUserId),
+        reason: 'User is offline'
+      });
+    }
+  });
+  socket.on('call_accept', (p) => relayCallEvent('call_accept', p));
+  socket.on('call_reject', (p) => relayCallEvent('call_reject', p));
+  socket.on('call_offer', (p) => relayCallEvent('call_offer', p));
+  socket.on('call_answer', (p) => relayCallEvent('call_answer', p));
+  socket.on('call_ice', (p) => relayCallEvent('call_ice', p));
+  socket.on('call_end', (p) => relayCallEvent('call_end', p));
+  socket.on('call_busy', (p) => relayCallEvent('call_busy', p));
+
   // Read & Seen Receipt Acknowledgement (mark_read, message_read, mark_seen, message_seen)
   const handleRead = async (payload) => {
     const messageId = payload?.messageId || payload?.id;

@@ -22,6 +22,7 @@ import com.chatapp.horizon.network.ApiClient
 import com.chatapp.horizon.network.MessageDispatchManager
 import com.chatapp.horizon.utils.AppThemeHelper
 import com.chatapp.horizon.utils.GreetingHelper
+import com.chatapp.horizon.utils.NetworkErrorHelper
 import com.chatapp.horizon.utils.HorizonNotificationManager
 import kotlinx.coroutines.*
 
@@ -67,7 +68,11 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
         binding.tvAppTitle.setTextColor(theme.textPrimary)
         styleFilterPills(currentFilter)
         HorizonNotificationManager.activeChatPartnerId = null
+        MessageDispatchManager.setCurrentUser(currentUserId)
         MessageDispatchManager.addListener(this)
+        MessageDispatchManager.setIncomingCallLauncher { invite ->
+            runOnUiThread { CallActivity.launchIncoming(this, invite) }
+        }
         loadChats()
     }
 
@@ -155,6 +160,7 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
         binding.pillFilterAll.setOnClickListener { applyFilter("all") }
         binding.pillFilterUnread.setOnClickListener { applyFilter("unread") }
         binding.pillFilterOnline.setOnClickListener { applyFilter("online") }
+        binding.btnRetryConnection.setOnClickListener { loadChats() }
     }
 
     private fun openChatWith(conversation: Conversation) {
@@ -332,22 +338,78 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
     private fun loadChats() {
         if (authToken.isEmpty()) return
 
+        if (cachedConversations.isEmpty()) {
+            binding.layoutConnectionBanner.visibility = View.VISIBLE
+            binding.tvConnectionStatus.text = "Connecting to server..."
+            binding.tvConnectionStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            binding.btnRetryConnection.visibility = View.GONE
+        }
+
         lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val response = ApiClient.apiService.getChats("Bearer $authToken")
-                if (response.isSuccessful && response.body() != null) {
-                    val chats = response.body()!!
-                    cachedConversations.clear()
-                    cachedConversations.addAll(chats)
-                    withContext(Dispatchers.Main) {
-                        if (binding.etSearchUsers.text.isNullOrEmpty()) {
-                            adapter.setChats(chats)
-                            binding.tvEmptySearch.visibility = if (chats.isEmpty()) View.VISIBLE else View.GONE
+            var lastError: String? = null
+            var unauthorized = false
+
+            for (attempt in 1..3) {
+                try {
+                    val response = ApiClient.apiService.getChats("Bearer $authToken")
+                    if (response.isSuccessful && response.body() != null) {
+                        val chats = response.body()!!
+                        cachedConversations.clear()
+                        cachedConversations.addAll(chats)
+                        withContext(Dispatchers.Main) {
+                            binding.layoutConnectionBanner.visibility = View.GONE
+                            if (binding.etSearchUsers.text.isNullOrEmpty()) {
+                                adapter.setChats(chats)
+                                binding.tvEmptySearch.visibility = if (chats.isEmpty()) View.VISIBLE else View.GONE
+                            }
                         }
+                        return@launch
+                    } else {
+                        if (response.code() == 401) {
+                            unauthorized = true
+                            lastError = "Session expired. Please sign in again."
+                            break
+                        }
+                        val rawErr = response.errorBody()?.string()
+                        lastError = NetworkErrorHelper.formatHttpError(response.code(), rawErr, "Could not load chats")
+                        if (attempt < 3 && NetworkErrorHelper.isTransientColdStart(httpCode = response.code())) {
+                            withContext(Dispatchers.Main) {
+                                binding.layoutConnectionBanner.visibility = View.VISIBLE
+                                binding.tvConnectionStatus.text = "Waking up server (attempt $attempt/3)..."
+                                binding.btnRetryConnection.visibility = View.GONE
+                            }
+                            delay(2500L)
+                            continue
+                        }
+                        break
                     }
+                } catch (e: Exception) {
+                    lastError = NetworkErrorHelper.formatException(e)
+                    if (attempt < 3 && NetworkErrorHelper.isTransientColdStart(error = e)) {
+                        withContext(Dispatchers.Main) {
+                            binding.layoutConnectionBanner.visibility = View.VISIBLE
+                            binding.tvConnectionStatus.text = "Waking up server (attempt $attempt/3)..."
+                            binding.btnRetryConnection.visibility = View.GONE
+                        }
+                        delay(2500L)
+                        continue
+                    }
+                    break
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
+            }
+
+            withContext(Dispatchers.Main) {
+                if (unauthorized) {
+                    getSharedPreferences("horizon_prefs", Context.MODE_PRIVATE).edit().clear().apply()
+                    android.widget.Toast.makeText(this@ChatListActivity, lastError, android.widget.Toast.LENGTH_LONG).show()
+                    startActivity(Intent(this@ChatListActivity, AuthActivity::class.java))
+                    finish()
+                    return@withContext
+                }
+                binding.layoutConnectionBanner.visibility = View.VISIBLE
+                binding.tvConnectionStatus.text = lastError ?: "Failed to load conversations."
+                binding.tvConnectionStatus.setTextColor(ContextCompat.getColor(this@ChatListActivity, R.color.error_red))
+                binding.btnRetryConnection.visibility = View.VISIBLE
             }
         }
     }

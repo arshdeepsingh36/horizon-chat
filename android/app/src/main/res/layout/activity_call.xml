@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0F1117">
+
+    <!-- Remote Full-Screen Video -->
+    <org.webrtc.SurfaceViewRenderer
+        android:id="@+id/remoteVideoView"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- Top Scrim -->
+    <View
+        android:layout_width="0dp"
+        android:layout_height="150dp"
+        android:background="#55000000"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- Top Partner Info -->
+    <LinearLayout
+        android:id="@+id/layoutCallHeader"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="48dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <TextView
+            android:id="@+id/tvCallPartnerName"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Partner"
+            android:textColor="#FFFFFF"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvCallStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Calling..."
+            android:textColor="#D4D4D8"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/tvLowDataBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_mate_pill_inactive"
+            android:backgroundTint="#33FFFFFF"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="3dp"
+            android:text="Low Data Mode"
+            android:textColor="#86EFAC"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Center Avatar for Voice Call / Ringing -->
+    <FrameLayout
+        android:id="@+id/layoutVoiceAvatar"
+        android:layout_width="132dp"
+        android:layout_height="132dp"
+        app:layout_constraintTop_toBottomOf="@id/layoutCallHeader"
+        app:layout_constraintBottom_toTopOf="@id/layoutActiveControls"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <de.hdodenhof.circleimageview.CircleImageView
+            android:id="@+id/ivCallAvatar"
+            android:layout_width="132dp"
+            android:layout_height="132dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvCallAvatarInitials"
+            android:layout_width="132dp"
+            android:layout_height="132dp"
+            android:background="@drawable/circle_avatar_bg"
+            android:backgroundTint="#27272A"
+            android:gravity="center"
+            android:text="U"
+            android:textColor="#FFFFFF"
+            android:textSize="44sp"
+            android:textStyle="bold" />
+    </FrameLayout>
+
+    <!-- Local PiP Video Preview -->
+    <androidx.cardview.widget.CardView
+        android:id="@+id/cardLocalVideo"
+        android:layout_width="104dp"
+        android:layout_height="148dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="20dp"
+        android:visibility="gone"
+        app:cardCornerRadius="14dp"
+        app:cardElevation="6dp"
+        app:layout_constraintBottom_toTopOf="@id/layoutActiveControls"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <org.webrtc.SurfaceViewRenderer
+            android:id="@+id/localVideoView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </androidx.cardview.widget.CardView>
+
+    <!-- Incoming Call Controls (Accept / Decline) -->
+    <LinearLayout
+        android:id="@+id/layoutIncomingControls"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="48dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="48dp"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <ImageView
+                android:id="@+id/btnDeclineCall"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:background="@drawable/circle_avatar_bg"
+                android:backgroundTint="#EF4444"
+                android:padding="18dp"
+                android:src="@drawable/ic_call_end"
+                app:tint="#FFFFFF"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Decline"
+                android:textColor="#D4D4D8"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <ImageView
+                android:id="@+id/btnAcceptCall"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:background="@drawable/circle_avatar_bg"
+                android:backgroundTint="#22C55E"
+                android:padding="18dp"
+                android:src="@drawable/ic_call"
+                app:tint="#FFFFFF"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Accept"
+                android:textColor="#D4D4D8"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Active Call Bottom Bar -->
+    <LinearLayout
+        android:id="@+id/layoutActiveControls"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginBottom="36dp"
+        android:background="@drawable/bg_mate_composer_pill"
+        android:backgroundTint="#CC18181B"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingVertical="12dp"
+        android:paddingHorizontal="12dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <ImageView
+            android:id="@+id/btnToggleSpeaker"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginHorizontal="6dp"
+            android:background="@drawable/circle_avatar_bg"
+            android:backgroundTint="#27272A"
+            android:padding="12dp"
+            android:src="@drawable/ic_volume_up"
+            app:tint="#FFFFFF"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <ImageView
+            android:id="@+id/btnToggleMute"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginHorizontal="6dp"
+            android:background="@drawable/circle_avatar_bg"
+            android:backgroundTint="#27272A"
+            android:padding="12dp"
+            android:src="@drawable/ic_mic"
+            app:tint="#FFFFFF"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <ImageView
+            android:id="@+id/btnSwitchCamera"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginHorizontal="6dp"
+            android:background="@drawable/circle_avatar_bg"
+            android:backgroundTint="#27272A"
+            android:padding="12dp"
+            android:src="@drawable/ic_switch_camera"
+            app:tint="#FFFFFF"
+            android:visibility="gone"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <ImageView
+            android:id="@+id/btnToggleVideo"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginHorizontal="6dp"
+            android:background="@drawable/circle_avatar_bg"
+            android:backgroundTint="#27272A"
+            android:padding="12dp"
+            android:src="@drawable/ic_video_call"
+            app:tint="#FFFFFF"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <ImageView
+            android:id="@+id/btnEndCall"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/circle_avatar_bg"
+            android:backgroundTint="#EF4444"
+            android:padding="14dp"
+            android:src="@drawable/ic_call_end"
+            app:tint="#FFFFFF"
+            android:clickable="true"
+            android:focusable="true" />
+    </LinearLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>
