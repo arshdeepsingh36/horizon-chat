@@ -17,6 +17,7 @@ import com.chatapp.horizon.databinding.ActivityProfileBinding
 import com.chatapp.horizon.models.UpdatePasswordRequest
 import com.chatapp.horizon.models.UpdateProfileRequest
 import com.chatapp.horizon.network.ApiClient
+import com.chatapp.horizon.utils.AppThemeHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,9 +50,66 @@ class ProfileActivity : AppCompatActivity() {
         loadProfileData()
     }
 
+    override fun onResume() {
+        super.onResume()
+        val theme = AppThemeHelper.getTheme(this)
+        AppThemeHelper.applyWindowBars(window, theme)
+        AppThemeHelper.applyBackground(binding.root, theme)
+        binding.tvAppearanceValue.text = theme.name
+        binding.btnToggleEditProfile.backgroundTintList = android.content.res.ColorStateList.valueOf(theme.accentBg)
+        binding.btnToggleEditProfile.setTextColor(theme.accentText)
+    }
+
     private fun setupUI() {
+        val prefs = getSharedPreferences("horizon_prefs", Context.MODE_PRIVATE)
         binding.tvUsernameHandle.text = "@$currentUsername"
+        binding.tvDisplayNameHeader.text = prefs.getString("display_name", currentUsername) ?: currentUsername
         binding.btnBack.setOnClickListener { finish() }
+
+        binding.btnToggleEditProfile.setOnClickListener {
+            val isVisible = binding.layoutEditProfilePanel.visibility == View.VISIBLE
+            binding.layoutEditProfilePanel.visibility = if (isVisible) View.GONE else View.VISIBLE
+        }
+
+        binding.btnHeaderAction.setOnClickListener {
+            val isVisible = binding.layoutEditProfilePanel.visibility == View.VISIBLE
+            binding.layoutEditProfilePanel.visibility = if (isVisible) View.GONE else View.VISIBLE
+        }
+
+        binding.rowAccountPrivacy.setOnClickListener {
+            val isVisible = binding.layoutPasswordPanel.visibility == View.VISIBLE
+            binding.layoutPasswordPanel.visibility = if (isVisible) View.GONE else View.VISIBLE
+        }
+
+        binding.switchNotifications.isChecked = prefs.getBoolean("notifications_enabled", true)
+        binding.switchNotifications.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("notifications_enabled", isChecked).apply()
+            Toast.makeText(this, if (isChecked) "Notifications enabled" else "Notifications muted", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.tvAppearanceValue.text = AppThemeHelper.getTheme(this).name
+
+        binding.rowAppearance.setOnClickListener {
+            startActivity(Intent(this, ThemePickerActivity::class.java))
+        }
+
+        binding.rowStorageData.setOnClickListener {
+            lifecycleScope.launch(Dispatchers.IO) {
+                Glide.get(this@ProfileActivity).clearDiskCache()
+                withContext(Dispatchers.Main) {
+                    Glide.get(this@ProfileActivity).clearMemory()
+                    Toast.makeText(this@ProfileActivity, "Media cache cleared", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        binding.rowHelpSupport.setOnClickListener {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Horizon Chat v0.1.3")
+                .setMessage("Cloud-synced real-time messenger.\nLong-press any message to react, reply, edit, pin, or delete.")
+                .setPositiveButton("OK", null)
+                .show()
+        }
 
         binding.btnChangeAvatar.setOnClickListener {
             pickImageLauncher.launch("image/*")
@@ -66,8 +124,7 @@ class ProfileActivity : AppCompatActivity() {
         }
 
         binding.btnLogout.setOnClickListener {
-            val prefs = getSharedPreferences("horizon_prefs", Context.MODE_PRIVATE)
-            prefs.edit().clear().apply()
+            getSharedPreferences("horizon_prefs", Context.MODE_PRIVATE).edit().clear().apply()
             val intent = Intent(this, AuthActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
@@ -86,6 +143,7 @@ class ProfileActivity : AppCompatActivity() {
                     val user = res.body()!!
                     withContext(Dispatchers.Main) {
                         currentAvatarUrl = user.avatarUrl
+                        binding.tvDisplayNameHeader.text = user.displayName ?: user.username
                         binding.etDisplayName.setText(user.displayName ?: user.username)
                         binding.etBioStatus.setText(user.bioStatus ?: "Hey there! I am using Horizon Chat.")
 

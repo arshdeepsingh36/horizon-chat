@@ -23,6 +23,8 @@ import com.chatapp.horizon.databinding.ItemMessageReceivedBinding
 import com.chatapp.horizon.databinding.ItemMessageSentBinding
 import com.chatapp.horizon.models.ChatMessage
 import com.chatapp.horizon.network.ApiClient
+import com.chatapp.horizon.utils.AppThemeHelper
+import com.chatapp.horizon.utils.PastelTheme
 import com.chatapp.horizon.utils.TimeFormatHelper
 import android.media.MediaPlayer
 import android.os.Handler
@@ -45,7 +47,8 @@ class ChatAdapter(
     private val onDocumentClicked: (ChatMessage) -> Unit = {},
     private val onVideoClicked: (ChatMessage) -> Unit = {},
     private val onReplyQuoteClicked: (Long) -> Unit = {},
-    private val onMessageLongClicked: (ChatMessage, View) -> Unit = { _, _ -> }
+    private val onMessageLongClicked: (ChatMessage, View) -> Unit = { _, _ -> },
+    private val onMessageDoubleTapped: (ChatMessage) -> Unit = {}
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     companion object {
@@ -61,6 +64,12 @@ class ChatAdapter(
     }
 
     private val messages = mutableListOf<ChatMessage>()
+    private var activePastelTheme: PastelTheme? = null
+
+    fun updatePastelTheme(theme: PastelTheme) {
+        activePastelTheme = theme
+        notifyDataSetChanged()
+    }
     private var activeMediaPlayer: MediaPlayer? = null
     private var activePlayingMsgId: Long? = null
     private val progressHandler = Handler(Looper.getMainLooper())
@@ -195,7 +204,7 @@ class ChatAdapter(
         if (index != -1) {
             messages[index].deletedForEveryone = deletedForEveryone
             if (deletedForEveryone) {
-                messages[index].messageText = text ?: "🚫 This message was deleted"
+                messages[index].messageText = text ?: "This message was deleted"
                 messages[index].attachmentType = "NONE"
                 messages[index].attachmentUrl = null
             } else {
@@ -282,16 +291,16 @@ class ChatAdapter(
         }
 
         when (holder) {
-            is SentTextViewHolder -> holder.bind(msg, ::findMessageById, onReplyQuoteClicked)
-            is ReceivedTextViewHolder -> holder.bind(msg, ::findMessageById, onReplyQuoteClicked)
+            is SentTextViewHolder -> holder.bind(msg, activePastelTheme, ::findMessageById, onReplyQuoteClicked, onMessageDoubleTapped)
+            is ReceivedTextViewHolder -> holder.bind(msg, activePastelTheme, ::findMessageById, onReplyQuoteClicked)
             is MediaViewHolder -> holder.bind(msg, isSent, onMediaDownloadClicked, onViewOnceClicked, onImageClicked)
             is VideoViewHolder -> holder.bind(msg, isSent)
             is VoiceViewHolder -> holder.bind(msg, isSent, msg.id == activePlayingMsgId && activeMediaPlayer?.isPlaying == true)
             is LocationViewHolder -> holder.bind(msg, isSent)
-            is DocViewHolder -> holder.bind(msg, isSent, onDocumentClicked)
+            is DocViewHolder -> holder.bind(msg, isSent, activePastelTheme, onDocumentClicked)
         }
 
-        // Ensure clickable child views (images, video, voice, docs, badges) propagate long-press
+        // Ensure clickable child views & cards propagate long-press
         attachLongClickRecursively(holder.itemView) {
             onMessageLongClicked(msg, holder.itemView)
             true
@@ -299,7 +308,7 @@ class ChatAdapter(
     }
 
     private fun attachLongClickRecursively(view: View, listener: View.OnLongClickListener) {
-        if (view.isClickable) {
+        if (view.isClickable || view is androidx.cardview.widget.CardView) {
             view.setOnLongClickListener(listener)
         }
         if (view is ViewGroup) {
@@ -498,14 +507,37 @@ class ChatAdapter(
 
     class SentTextViewHolder(private val binding: ItemMessageSentBinding) :
         RecyclerView.ViewHolder(binding.root) {
-        fun bind(msg: ChatMessage, findQuote: (Long) -> ChatMessage?, onReplyQuoteClicked: (Long) -> Unit) {
+        fun bind(
+            msg: ChatMessage,
+            pastelTheme: PastelTheme?,
+            findQuote: (Long) -> ChatMessage?,
+            onReplyQuoteClicked: (Long) -> Unit,
+            onDoubleTapped: (ChatMessage) -> Unit
+        ) {
+            val bubbleContent = binding.cardBubble.getChildAt(0)
+            val density = itemView.resources.displayMetrics.density
+            if (pastelTheme != null) {
+                bubbleContent.background = AppThemeHelper.makeOutgoingBubbleDrawable(pastelTheme, density)
+            } else {
+                bubbleContent.setBackgroundResource(R.drawable.bg_gradient_sent_bubble)
+            }
+            val detector = android.view.GestureDetector(itemView.context, object : android.view.GestureDetector.SimpleOnGestureListener() {
+                override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                    onDoubleTapped(msg)
+                    return true
+                }
+            })
+            binding.cardBubble.setOnTouchListener { _, event ->
+                detector.onTouchEvent(event)
+                false
+            }
             binding.tvMessageBody.text = msg.messageText ?: ""
             if (msg.deletedForEveryone) {
                 binding.tvMessageBody.setTypeface(null, Typeface.ITALIC)
-                binding.tvMessageBody.setTextColor(ContextCompat.getColor(itemView.context, R.color.text_muted))
+                binding.tvMessageBody.setTextColor(android.graphics.Color.parseColor("#B3FFFFFF"))
             } else {
                 binding.tvMessageBody.setTypeface(null, Typeface.NORMAL)
-                binding.tvMessageBody.setTextColor(ContextCompat.getColor(itemView.context, R.color.text_primary))
+                binding.tvMessageBody.setTextColor(pastelTheme?.outgoingText ?: android.graphics.Color.WHITE)
             }
 
             val timeStr = TimeFormatHelper.formatMessageTime(msg.createdAt)
@@ -541,14 +573,26 @@ class ChatAdapter(
 
     class ReceivedTextViewHolder(private val binding: ItemMessageReceivedBinding) :
         RecyclerView.ViewHolder(binding.root) {
-        fun bind(msg: ChatMessage, findQuote: (Long) -> ChatMessage?, onReplyQuoteClicked: (Long) -> Unit) {
+        fun bind(msg: ChatMessage, pastelTheme: PastelTheme?, findQuote: (Long) -> ChatMessage?, onReplyQuoteClicked: (Long) -> Unit) {
+            val ctx = itemView.context
+            val bubbleContent = binding.cardReceivedBubble.getChildAt(0)
+            val density = itemView.resources.displayMetrics.density
+            if (pastelTheme != null) {
+                binding.cardReceivedBubble.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
+                bubbleContent.background = AppThemeHelper.makeIncomingBubbleDrawable(pastelTheme, density)
+                binding.tvReceivedMessageBody.setTextColor(pastelTheme.incomingText)
+                binding.tvReceivedTimestamp.setTextColor(pastelTheme.textMuted)
+            } else {
+                binding.cardReceivedBubble.setCardBackgroundColor(ContextCompat.getColor(ctx, R.color.bubble_received))
+                bubbleContent.background = null
+                binding.tvReceivedMessageBody.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+            }
             binding.tvReceivedMessageBody.text = msg.messageText ?: ""
             if (msg.deletedForEveryone) {
                 binding.tvReceivedMessageBody.setTypeface(null, Typeface.ITALIC)
                 binding.tvReceivedMessageBody.setTextColor(ContextCompat.getColor(itemView.context, R.color.text_muted))
             } else {
                 binding.tvReceivedMessageBody.setTypeface(null, Typeface.NORMAL)
-                binding.tvReceivedMessageBody.setTextColor(ContextCompat.getColor(itemView.context, R.color.text_primary))
             }
 
             val timeStr = TimeFormatHelper.formatMessageTime(msg.createdAt)
@@ -609,6 +653,7 @@ class ChatAdapter(
             binding.tvCaption.text = msg.messageText ?: ""
             binding.tvTimestamp.text = formatTimestamp(msg.createdAt)
             binding.tvFileSize.text = formatFileSize(msg.fileSizeBytes)
+            bindReactionsBadge(binding.tvReactionsBadge, binding.cardMedia.id, msg, isSent, binding.root)
 
             // VIEW ONCE HANDLING
             if (msg.isViewOnce) {
@@ -664,6 +709,32 @@ class ChatAdapter(
                 }
             }
 
+            val rawUrl = msg.attachmentUrl
+            val resolvedUrl = if (!rawUrl.isNullOrEmpty()) {
+                if (rawUrl.startsWith("http://horizon-chat-1.onrender.com")) rawUrl.replace("http://", "https://")
+                else if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://") && !rawUrl.startsWith("data:") && !rawUrl.startsWith("file://")) {
+                    "${com.chatapp.horizon.network.ApiClient.BASE_URL.trimEnd('/')}/${rawUrl.trimStart('/')}"
+                } else rawUrl
+            } else ""
+
+            val isRichStickerOrGif = msg.messageText == "GIF" ||
+                msg.messageText == "Sticker" ||
+                resolvedUrl.endsWith(".gif", ignoreCase = true) ||
+                resolvedUrl.endsWith(".webp", ignoreCase = true)
+
+            if (isRichStickerOrGif && resolvedUrl.isNotEmpty()) {
+                binding.downloadOverlay.visibility = View.GONE
+                binding.pbLoading.visibility = View.GONE
+                binding.ivThumbnail.scaleType = ImageView.ScaleType.FIT_CENTER
+                Glide.with(context)
+                    .load(resolvedUrl)
+                    .into(binding.ivThumbnail)
+                isFullImageLoaded = true
+            } else {
+                binding.downloadOverlay.visibility = View.VISIBLE
+                binding.ivThumbnail.scaleType = ImageView.ScaleType.CENTER_CROP
+            }
+
             // Clicking downloaded image opens full-screen lightbox
             binding.ivThumbnail.setOnClickListener {
                 if (isFullImageLoaded || binding.downloadOverlay.visibility == View.GONE) {
@@ -674,13 +745,7 @@ class ChatAdapter(
             binding.downloadOverlay.setOnClickListener {
                 binding.downloadOverlay.visibility = View.GONE
                 onDownloadClicked(msg)
-                val rawUrl = msg.attachmentUrl
-                val url = if (!rawUrl.isNullOrEmpty()) {
-                    if (rawUrl.startsWith("http://horizon-chat-1.onrender.com")) rawUrl.replace("http://", "https://")
-                    else if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://") && !rawUrl.startsWith("data:") && !rawUrl.startsWith("file://")) {
-                        "${com.chatapp.horizon.network.ApiClient.BASE_URL.trimEnd('/')}/${rawUrl.trimStart('/')}"
-                    } else rawUrl
-                } else ""
+                val url = resolvedUrl
 
                 if (url.isNotEmpty()) {
                     if (url.startsWith("data:image/")) {
@@ -739,6 +804,7 @@ class ChatAdapter(
             binding.btnPlayPause.setOnClickListener {
                 onPlayVoiceClicked(msg, binding)
             }
+            bindReactionsBadge(binding.tvReactionsBadge, binding.cardVoice.id, msg, isSent, binding.root)
         }
     }
 
@@ -774,6 +840,7 @@ class ChatAdapter(
                     Toast.makeText(context, "Coordinates: $coords", Toast.LENGTH_SHORT).show()
                 }
             }
+            bindReactionsBadge(binding.tvReactionsBadge, binding.cardLocation.id, msg, isSent, binding.root)
         }
     }
 
@@ -782,28 +849,60 @@ class ChatAdapter(
         fun bind(
             msg: ChatMessage,
             isSent: Boolean,
+            pastelTheme: PastelTheme?,
             onDocumentClicked: (ChatMessage) -> Unit
         ) {
             val context = itemView.context
+            val density = itemView.resources.displayMetrics.density
             val params = binding.cardDoc.layoutParams as ConstraintLayout.LayoutParams
+            val bubbleContent = binding.cardDoc.getChildAt(0)
             if (isSent) {
                 params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
                 params.startToStart = ConstraintLayout.LayoutParams.UNSET
-                binding.cardDoc.setCardBackgroundColor(ContextCompat.getColor(context, R.color.bubble_sent))
                 binding.ivTicks.visibility = View.VISIBLE
                 updateTicks(binding.ivTicks, msg.status)
+                if (pastelTheme != null) {
+                    binding.cardDoc.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    bubbleContent.background = AppThemeHelper.makeOutgoingBubbleDrawable(pastelTheme, density)
+                    binding.tvDocName.setTextColor(pastelTheme.outgoingText)
+                    binding.tvDocSize.setTextColor(pastelTheme.textMuted)
+                    binding.tvTimestamp.setTextColor(pastelTheme.textMuted)
+                    binding.btnDownloadDoc.setColorFilter(pastelTheme.outgoingText)
+                } else {
+                    binding.cardDoc.setCardBackgroundColor(ContextCompat.getColor(context, R.color.bubble_sent))
+                    bubbleContent.background = null
+                }
             } else {
                 params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
                 params.endToEnd = ConstraintLayout.LayoutParams.UNSET
-                binding.cardDoc.setCardBackgroundColor(ContextCompat.getColor(context, R.color.bubble_received))
                 binding.ivTicks.visibility = View.GONE
+                if (pastelTheme != null) {
+                    binding.cardDoc.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    bubbleContent.background = AppThemeHelper.makeIncomingBubbleDrawable(pastelTheme, density)
+                    binding.tvDocName.setTextColor(pastelTheme.incomingText)
+                    binding.tvDocSize.setTextColor(pastelTheme.textMuted)
+                    binding.tvTimestamp.setTextColor(pastelTheme.textMuted)
+                    binding.btnDownloadDoc.setColorFilter(pastelTheme.incomingText)
+                } else {
+                    binding.cardDoc.setCardBackgroundColor(ContextCompat.getColor(context, R.color.bubble_received))
+                    bubbleContent.background = null
+                }
             }
             binding.cardDoc.layoutParams = params
 
             binding.tvTimestamp.text = formatTimestamp(msg.createdAt)
-            val docName = if (!msg.messageText.isNullOrEmpty()) msg.messageText else "Document.pdf"
+            val docName = msg.messageText?.takeIf { it.isNotEmpty() } ?: "Document.pdf"
             binding.tvDocName.text = docName
-            binding.tvDocSize.text = if (msg.fileSizeBytes > 0) formatFileSize(msg.fileSizeBytes) else "Document File"
+
+            val ext = docName.substringAfterLast('.', "").lowercase()
+            val extLabel = if (ext.isNotEmpty() && ext.length <= 6) ext.uppercase() else "FILE"
+            binding.tvDocSize.text = if (msg.fileSizeBytes > 0) {
+                "${formatFileSize(msg.fileSizeBytes)} • $extLabel"
+            } else {
+                "$extLabel Document"
+            }
+
+            bindDocIconOrThumbnail(context, density, msg, ext)
 
             binding.btnDownloadDoc.setOnClickListener {
                 onDocumentClicked(msg)
@@ -811,6 +910,74 @@ class ChatAdapter(
             binding.cardDoc.setOnClickListener {
                 onDocumentClicked(msg)
             }
+            bindReactionsBadge(binding.tvReactionsBadge, binding.cardDoc.id, msg, isSent, binding.root)
+        }
+
+        private fun bindDocIconOrThumbnail(context: android.content.Context, density: Float, msg: ChatMessage, ext: String) {
+            val badge = binding.ivDocBrandBadge
+            val imageExts = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+            val videoExts = setOf("mp4", "mov", "mkv", "avi", "webm")
+
+            // 1. Base64 thumbnail if available
+            val blur = msg.thumbnailBlur
+            if (!blur.isNullOrEmpty()) {
+                try {
+                    val cleanBase64 = blur.substringAfter("base64,")
+                    val decodedBytes = Base64.decode(cleanBase64, Base64.DEFAULT)
+                    val bitmap = BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
+                    if (bitmap != null) {
+                        badge.setPadding(0, 0, 0, 0)
+                        badge.background = null
+                        badge.clearColorFilter()
+                        badge.scaleType = ImageView.ScaleType.CENTER_CROP
+                        badge.setImageBitmap(bitmap)
+                        return
+                    }
+                } catch (_: Exception) { }
+            }
+
+            // 2. Glide thumbnail for image/video files sent as documents
+            val rawUrl = msg.attachmentUrl
+            if ((ext in imageExts || ext in videoExts) && !rawUrl.isNullOrEmpty()) {
+                val fullUrl = when {
+                    rawUrl.startsWith("http://horizon-chat-1.onrender.com") -> rawUrl.replace("http://", "https://")
+                    !rawUrl.startsWith("http://") && !rawUrl.startsWith("https://") && !rawUrl.startsWith("data:") && !rawUrl.startsWith("file://") ->
+                        "${com.chatapp.horizon.network.ApiClient.BASE_URL.trimEnd('/')}/${rawUrl.trimStart('/')}"
+                    else -> rawUrl
+                }
+                badge.setPadding(0, 0, 0, 0)
+                badge.background = null
+                badge.clearColorFilter()
+                badge.scaleType = ImageView.ScaleType.CENTER_CROP
+                Glide.with(context)
+                    .load(fullUrl)
+                    .centerCrop()
+                    .placeholder(if (ext in videoExts) R.drawable.ic_video_call else R.drawable.ic_attach_gallery)
+                    .into(badge)
+                return
+            }
+
+            // 3. File-type icon with muted pastel badge
+            val (iconRes, badgeColorHex) = when (ext) {
+                "pdf" -> R.drawable.ic_attach_doc to "#E8B4B8"
+                "doc", "docx", "rtf", "odt" -> R.drawable.ic_attach_doc to "#A7C1DC"
+                "xls", "xlsx", "csv", "ods" -> R.drawable.ic_attach_doc to "#A8CBB7"
+                "ppt", "pptx", "odp" -> R.drawable.ic_attach_doc to "#E6CBB5"
+                "zip", "rar", "7z", "tar", "gz" -> R.drawable.ic_attach_doc to "#C4BBE0"
+                "mp3", "wav", "m4a", "ogg", "aac", "flac" -> R.drawable.ic_attach_mic to "#A8D1C4"
+                in videoExts -> R.drawable.ic_video_call to "#B0C4DE"
+                in imageExts, "svg" -> R.drawable.ic_attach_gallery to "#B6C2E2"
+                else -> R.drawable.ic_attach_doc to "#CBD5E1"
+            }
+            val pad = (8f * density).toInt()
+            badge.setPadding(pad, pad, pad, pad)
+            badge.scaleType = ImageView.ScaleType.FIT_CENTER
+            badge.background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(android.graphics.Color.parseColor(badgeColorHex))
+                cornerRadius = 10f * density
+            }
+            badge.setImageResource(iconRes)
+            badge.setColorFilter(android.graphics.Color.parseColor("#1E293B"))
         }
     }
 
@@ -891,7 +1058,35 @@ class ChatAdapter(
             binding.btnPlayVideoOverlay.setOnClickListener {
                 onVideoClicked(msg)
             }
+            bindReactionsBadge(binding.tvReactionsBadge, binding.cardVideo.id, msg, isSent, binding.root)
         }
+    }
+}
+
+private fun bindReactionsBadge(
+    badge: android.widget.TextView,
+    anchorCardId: Int,
+    msg: ChatMessage,
+    isSent: Boolean,
+    root: View
+) {
+    val rxText = formatReactions(msg.reactions)
+    if (rxText.isNotEmpty()) {
+        val lp = badge.layoutParams as ConstraintLayout.LayoutParams
+        if (isSent) {
+            lp.endToEnd = anchorCardId
+            lp.startToStart = ConstraintLayout.LayoutParams.UNSET
+        } else {
+            lp.startToStart = anchorCardId
+            lp.endToEnd = ConstraintLayout.LayoutParams.UNSET
+        }
+        badge.layoutParams = lp
+        badge.text = rxText
+        badge.visibility = View.VISIBLE
+        badge.setOnClickListener { root.performLongClick() }
+    } else {
+        badge.visibility = View.GONE
+        badge.setOnClickListener(null)
     }
 }
 
@@ -914,12 +1109,12 @@ private fun updateTicks(imageView: ImageView, status: String) {
         "READ" -> {
             imageView.visibility = View.VISIBLE
             imageView.setImageResource(R.drawable.ic_tick_double)
-            imageView.setColorFilter(ContextCompat.getColor(imageView.context, R.color.ticks_read))
+            imageView.setColorFilter(android.graphics.Color.parseColor("#86EFAC"))
         }
         "DELIVERED" -> {
             imageView.visibility = View.VISIBLE
             imageView.setImageResource(R.drawable.ic_tick_double)
-            imageView.setColorFilter(ContextCompat.getColor(imageView.context, R.color.ticks_sent))
+            imageView.setColorFilter(android.graphics.Color.parseColor("#A1A1AA"))
         }
         else -> {
             imageView.visibility = View.VISIBLE

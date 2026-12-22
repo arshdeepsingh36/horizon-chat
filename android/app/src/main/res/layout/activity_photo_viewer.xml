@@ -46,7 +46,7 @@
             android:id="@+id/btnBack"
             android:layout_width="38dp"
             android:layout_height="38dp"
-            android:src="@android:drawable/ic_menu_revert"
+            android:src="@drawable/ic_arrow_back"
             android:padding="6dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             app:tint="@color/text_primary" />

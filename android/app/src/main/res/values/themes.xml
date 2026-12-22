@@ -1,14 +1,16 @@
-<resources>
-    <!-- Base application theme with Muted High-Contrast styling -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Mate UI DayNight Theme (Light) -->
     <style name="Theme.HorizonChat" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">@color/accent_amber</item>
         <item name="colorPrimaryVariant">@color/surface</item>
-        <item name="colorOnPrimary">@color/text_primary</item>
+        <item name="colorOnPrimary">@color/pill_active_text</item>
         <item name="colorSecondary">@color/primary_coral</item>
         <item name="colorSecondaryVariant">@color/primary_coral_dark</item>
-        <item name="colorOnSecondary">@color/text_primary</item>
-        <item name="android:statusBarColor">@color/surface</item>
-        <item name="android:navigationBarColor">@color/surface</item>
+        <item name="colorOnSecondary">@color/pill_active_text</item>
+        <item name="android:statusBarColor">@color/bg_base</item>
+        <item name="android:navigationBarColor">@color/bg_base</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
         <item name="android:windowBackground">@color/bg_base</item>
     </style>
 </resources>

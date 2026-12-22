@@ -4,94 +4,86 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@color/surface"
+    android:background="@drawable/bg_mate_icon_btn"
+    android:backgroundTint="@color/surface"
     android:padding="20dp">
 
     <View
-        android:layout_width="40dp"
+        android:layout_width="36dp"
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
-        android:background="@color/surface_elevated"
-        android:layout_marginBottom="16dp" />
+        android:background="#E4E4E7"
+        android:layout_marginBottom="20dp" />
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Share Content"
-        android:textColor="@color/text_primary"
-        android:textStyle="bold"
-        android:textSize="18sp"
-        android:layout_marginBottom="16dp" />
-
-    <!-- 2-row / 3-column Grid for clean, distinct media choices -->
-    <GridLayout
+    <!-- Clean 4-option WhatsApp-style Attachment Grid -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:columnCount="3"
-        android:rowCount="2"
-        android:alignmentMode="alignMargins"
-        android:layout_gravity="center_horizontal">
+        android:orientation="horizontal"
+        android:gravity="center">
 
-        <!-- 1. Photo Gallery -->
+        <!-- 1. Unified Media (Photo & Video) -->
         <LinearLayout
             android:id="@+id/btnOptionGallery"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_columnWeight="1"
+            android:layout_weight="1"
             android:gravity="center"
             android:orientation="vertical"
             android:padding="8dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:focusable="true">
 
             <ImageView
-                android:layout_width="54dp"
-                android:layout_height="54dp"
+                android:layout_width="58dp"
+                android:layout_height="58dp"
                 android:background="@drawable/circle_avatar_bg"
-                android:backgroundTint="@color/surface_elevated"
+                android:backgroundTint="#DBEAFE"
                 android:src="@drawable/ic_attach_gallery"
-                android:padding="13dp"
-                app:tint="@color/primary_coral" />
+                android:padding="15dp"
+                app:tint="#2563EB" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Photo"
-                android:textColor="@color/text_secondary"
+                android:text="Media"
+                android:textColor="@color/text_primary"
                 android:textSize="12sp"
-                android:layout_marginTop="6dp" />
-
+                android:textStyle="bold"
+                android:layout_marginTop="8dp" />
         </LinearLayout>
 
-        <!-- 2. Video Gallery / Record -->
+        <!-- 2. Camera -->
         <LinearLayout
-            android:id="@+id/btnOptionVideo"
+            android:id="@+id/btnOptionCamera"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_columnWeight="1"
+            android:layout_weight="1"
             android:gravity="center"
             android:orientation="vertical"
             android:padding="8dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:focusable="true">
 
             <ImageView
-                android:layout_width="54dp"
-                android:layout_height="54dp"
+                android:layout_width="58dp"
+                android:layout_height="58dp"
                 android:background="@drawable/circle_avatar_bg"
-                android:backgroundTint="@color/surface_elevated"
-                android:src="@drawable/ic_video_play_badge"
-                android:padding="13dp"
-                app:tint="@color/primary_coral" />
+                android:backgroundTint="#DCFCE7"
+                android:src="@drawable/ic_camera"
+                android:padding="15dp"
+                app:tint="#16A34A" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Video"
-                android:textColor="@color/text_secondary"
+                android:text="Camera"
+                android:textColor="@color/text_primary"
                 android:textSize="12sp"
-                android:layout_marginTop="6dp" />
-
+                android:textStyle="bold"
+                android:layout_marginTop="8dp" />
         </LinearLayout>
 
         <!-- 3. Document -->
@@ -99,176 +91,64 @@
             android:id="@+id/btnOptionDocument"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_columnWeight="1"
+            android:layout_weight="1"
             android:gravity="center"
             android:orientation="vertical"
             android:padding="8dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:focusable="true">
 
             <ImageView
-                android:layout_width="54dp"
-                android:layout_height="54dp"
+                android:layout_width="58dp"
+                android:layout_height="58dp"
                 android:background="@drawable/circle_avatar_bg"
-                android:backgroundTint="@color/surface_elevated"
-                android:src="@drawable/ic_horizon_doc_badge"
-                android:padding="8dp" />
+                android:backgroundTint="#EDE9FE"
+                android:src="@drawable/ic_attach_doc"
+                android:padding="15dp"
+                app:tint="#7C3AED" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Document"
-                android:textColor="@color/text_secondary"
+                android:textColor="@color/text_primary"
                 android:textSize="12sp"
-                android:layout_marginTop="6dp" />
-
+                android:textStyle="bold"
+                android:layout_marginTop="8dp" />
         </LinearLayout>
 
-        <!-- 4. Camera -->
-        <LinearLayout
-            android:id="@+id/btnOptionCamera"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_columnWeight="1"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:padding="8dp"
-            android:layout_marginTop="12dp"
-            android:clickable="true"
-            android:focusable="true">
-
-            <ImageView
-                android:layout_width="54dp"
-                android:layout_height="54dp"
-                android:background="@drawable/circle_avatar_bg"
-                android:backgroundTint="@color/surface_elevated"
-                android:src="@drawable/ic_camera"
-                android:padding="13dp"
-                app:tint="@color/online_green" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Camera"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp"
-                android:layout_marginTop="6dp" />
-
-        </LinearLayout>
-
-        <!-- 5. Voice Note Guidance -->
-        <LinearLayout
-            android:id="@+id/btnOptionVoice"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_columnWeight="1"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:padding="8dp"
-            android:layout_marginTop="12dp"
-            android:clickable="true"
-            android:focusable="true">
-
-            <ImageView
-                android:layout_width="54dp"
-                android:layout_height="54dp"
-                android:background="@drawable/circle_avatar_bg"
-                android:backgroundTint="@color/surface_elevated"
-                android:src="@drawable/ic_attach_mic"
-                android:padding="13dp"
-                app:tint="@color/primary_coral" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Voice Note"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp"
-                android:layout_marginTop="6dp" />
-
-        </LinearLayout>
-
-        <!-- 6. Location -->
+        <!-- 4. Location -->
         <LinearLayout
             android:id="@+id/btnOptionLocation"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_columnWeight="1"
+            android:layout_weight="1"
             android:gravity="center"
             android:orientation="vertical"
             android:padding="8dp"
-            android:layout_marginTop="12dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:focusable="true">
 
             <ImageView
-                android:layout_width="54dp"
-                android:layout_height="54dp"
+                android:layout_width="58dp"
+                android:layout_height="58dp"
                 android:background="@drawable/circle_avatar_bg"
-                android:backgroundTint="@color/surface_elevated"
+                android:backgroundTint="#FEF9C3"
                 android:src="@drawable/ic_attach_location"
-                android:padding="13dp"
-                app:tint="@color/primary_coral" />
+                android:padding="15dp"
+                app:tint="#CA8A04" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Location"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp"
-                android:layout_marginTop="6dp" />
-
-        </LinearLayout>
-
-    </GridLayout>
-
-    <!-- View-Once Ephemeral Toggle -->
-    <LinearLayout
-        android:id="@+id/containerViewOnceToggle"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="@drawable/input_bg"
-        android:padding="12dp"
-        android:layout_marginTop="16dp">
-
-        <ImageView
-            android:id="@+id/ivToggleIcon"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:src="@drawable/ic_view_once" />
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="12dp"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="View Once Protection"
                 android:textColor="@color/text_primary"
+                android:textSize="12sp"
                 android:textStyle="bold"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Recipient can view media only once before it disappears"
-                android:textColor="@color/text_muted"
-                android:textSize="11sp" />
-
+                android:layout_marginTop="8dp" />
         </LinearLayout>
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/switchViewOnce"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:thumbTint="@color/accent_amber"
-            app:trackTint="@color/primary_coral" />
 
     </LinearLayout>
 

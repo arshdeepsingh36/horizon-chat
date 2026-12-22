@@ -4,8 +4,8 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@drawable/input_bg"
-    android:backgroundTint="@color/surface_elevated"
+    android:background="@drawable/bg_mate_icon_btn"
+    android:backgroundTint="@color/surface"
     android:padding="16dp">
 
     <!-- Floating Emoji Reaction Bar -->
@@ -15,8 +15,8 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center"
-        android:background="@drawable/input_bg"
-        android:backgroundTint="@color/surface"
+        android:background="@drawable/bg_reaction_pill"
+        android:backgroundTint="@color/surface_elevated"
         android:paddingVertical="8dp"
         android:paddingHorizontal="4dp"
         android:layout_marginBottom="16dp">
@@ -93,6 +93,20 @@
             android:clickable="true"
             android:focusable="true" />
 
+        <TextView
+            android:id="@+id/btnReactionCustom"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="+"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true" />
+
     </LinearLayout>
 
     <!-- Action: Reply / Quote -->
@@ -138,7 +152,7 @@
         <ImageView
             android:layout_width="22dp"
             android:layout_height="22dp"
-            android:src="@android:drawable/ic_menu_edit"
+            android:src="@drawable/ic_edit"
             app:tint="@color/text_primary" />
 
         <TextView
@@ -192,7 +206,7 @@
         <ImageView
             android:layout_width="22dp"
             android:layout_height="22dp"
-            android:src="@drawable/ic_link"
+            android:src="@drawable/ic_pin"
             app:tint="@color/text_primary" />
 
         <TextView

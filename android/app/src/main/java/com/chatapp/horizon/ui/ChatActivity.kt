@@ -16,9 +16,13 @@ import android.graphics.Matrix
 import android.graphics.drawable.ColorDrawable
 import android.location.Location
 import android.location.LocationManager
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import java.nio.ByteBuffer
 import android.net.Uri
 import android.os.*
 import android.provider.OpenableColumns
@@ -46,6 +50,7 @@ import com.chatapp.horizon.models.*
 import com.chatapp.horizon.network.ApiClient
 import com.chatapp.horizon.network.MessageDispatchManager
 import com.chatapp.horizon.network.R2Uploader
+import com.chatapp.horizon.utils.AppThemeHelper
 import com.chatapp.horizon.utils.AvatarHelper
 import com.chatapp.horizon.utils.HorizonNotificationManager
 import com.chatapp.horizon.utils.TimeFormatHelper
@@ -104,23 +109,25 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
     // Camera output URI
     private var cameraOutputUri: Uri? = null
 
-    // Pickers & Launchers
-    private val imagePickerLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri?.let { handlePickedImage(it) }
-    }
-
-    private val videoPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri?.let { handleCapturedVideo(it) }
+    // Unified Media Picker (Photo + Video)
+    private val mediaPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == RESULT_OK && uri != null) {
+            val mime = contentResolver.getType(uri) ?: ""
+            if (mime.startsWith("video")) {
+                showMediaPreview(uri, "VIDEO")
+            } else {
+                showMediaPreview(uri, "IMAGE")
+            }
+        }
     }
 
     private val documentPickerLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        uri?.let { handlePickedDocument(it) }
+        uri?.let { showMediaPreview(it, "DOCUMENT") }
     }
 
     private val takePhotoLauncher = registerForActivityResult(
@@ -128,7 +135,7 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
     ) { success ->
         val uri = cameraOutputUri
         if (success && uri != null) {
-            handlePickedImage(uri)
+            showMediaPreview(uri, "IMAGE")
         }
     }
 
@@ -137,7 +144,7 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
     ) { success ->
         val uri = cameraOutputUri
         if (success && uri != null) {
-            handleCapturedVideo(uri)
+            showMediaPreview(uri, "VIDEO")
         }
     }
 
@@ -209,12 +216,47 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
 
     override fun onResume() {
         super.onResume()
+        applySavedChatWallpaper()
         MessageDispatchManager.setCurrentUser(currentUserId)
         MessageDispatchManager.setActivePartner(targetUserId)
         if (authToken.isNotEmpty()) {
             MessageDispatchManager.emitBatchRead(targetUserId)
             silentSyncRecentMessages()
         }
+    }
+
+    private fun applySavedChatWallpaper() {
+        val theme = AppThemeHelper.getTheme(this)
+        AppThemeHelper.applyWindowBars(window, theme)
+        AppThemeHelper.applyBackground(binding.root, theme)
+        binding.btnSend.backgroundTintList = android.content.res.ColorStateList.valueOf(theme.accentBg)
+        binding.btnSend.setColorFilter(theme.accentText)
+        adapter.updatePastelTheme(theme)
+
+        val prefs = getSharedPreferences("horizon_prefs", Context.MODE_PRIVATE)
+        val type = prefs.getString("chat_wallpaper_type", "default") ?: "default"
+        val value = prefs.getString("chat_wallpaper", "default") ?: "default"
+
+        if (type == "image") {
+            val file = File(value)
+            if (file.exists()) {
+                val bmp = BitmapFactory.decodeFile(file.absolutePath)
+                if (bmp != null) {
+                    val drawable = android.graphics.drawable.BitmapDrawable(resources, bmp).apply {
+                        alpha = 70
+                    }
+                    binding.rvChatMessages.background = drawable
+                    return
+                }
+            }
+        } else if (type == "color" && value.startsWith("#")) {
+            try {
+                binding.rvChatMessages.setBackgroundColor(android.graphics.Color.parseColor(value))
+                return
+            } catch (_: Exception) {}
+        }
+
+        binding.rvChatMessages.background = null
     }
 
     private fun silentSyncRecentMessages() {
@@ -354,9 +396,34 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
             onDocumentClicked = { docMsg -> openDocumentFile(docMsg) },
             onVideoClicked = { videoMsg -> launchVideoPlayer(videoMsg) },
             onReplyQuoteClicked = { quotedId -> handleJumpToMessage(quotedId) },
-            onMessageLongClicked = { msg, anchorView -> showReactionsAndContextMenu(msg, anchorView) }
+            onMessageLongClicked = { msg, anchorView -> showReactionsAndContextMenu(msg, anchorView) },
+            onMessageDoubleTapped = { msg ->
+                if (msg.senderId == currentUserId && !msg.deletedForEveryone && msg.attachmentType == "NONE" && !msg.messageText.isNullOrEmpty()) {
+                    setEditMessage(msg)
+                }
+            }
         )
         binding.rvChatMessages.adapter = adapter
+
+        // Keyboard GIF & Sticker support (Android IME Rich Content)
+        androidx.core.view.ViewCompat.setOnReceiveContentListener(
+            binding.etMessage,
+            arrayOf("image/*", "image/gif", "image/webp", "image/png", "image/jpeg")
+        ) { _, payload ->
+            val split = payload.partition { item -> item.uri != null }
+            val uriContent = split.first
+            val remaining = split.second
+            if (uriContent != null) {
+                val clip = uriContent.clip
+                for (i in 0 until clip.itemCount) {
+                    val itemUri = clip.getItemAt(i).uri
+                    if (itemUri != null) {
+                        handlePickedRichContent(itemUri, contentResolver.getType(itemUri))
+                    }
+                }
+            }
+            remaining
+        }
 
         // Reverse Cursor Pagination Scroll Listener
         binding.rvChatMessages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -401,12 +468,6 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
                     binding.etMessage.setText("")
                 }
             }
-        }
-
-        // View-Once Toggle (1-circle icon in dock)
-        binding.btnViewOnceToggle.setOnClickListener {
-            isViewOnceActive = !isViewOnceActive
-            updateViewOnceToggleUI()
         }
 
         // Attachment Sheet Button
@@ -485,11 +546,11 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
         val authorName = if (msg.senderId == currentUserId) "You" else (targetDisplayName.ifEmpty { "@$targetUsername" })
         binding.tvReplyAuthor.text = "Replying to $authorName"
         binding.tvReplySnippet.text = when {
-            msg.attachmentType == "IMAGE" -> "📷 Photo"
-            msg.attachmentType == "VIDEO" -> "🎥 Video"
-            msg.attachmentType == "AUDIO" -> "🎤 Voice Note"
-            msg.attachmentType == "DOCUMENT" -> "📄 Document"
-            msg.attachmentType == "LOCATION" -> "📍 Location"
+            msg.attachmentType == "IMAGE" -> "Photo"
+            msg.attachmentType == "VIDEO" -> "Video"
+            msg.attachmentType == "AUDIO" -> "Voice Note"
+            msg.attachmentType == "DOCUMENT" -> "Document"
+            msg.attachmentType == "LOCATION" -> "Location"
             else -> msg.messageText ?: "Quoted message"
         }
         binding.etMessage.requestFocus()
@@ -535,11 +596,11 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
         if (pinnedMsg != null) {
             binding.layoutPinnedBanner.visibility = View.VISIBLE
             binding.tvPinnedSnippet.text = when {
-                pinnedMsg.attachmentType == "IMAGE" -> "📷 Photo"
-                pinnedMsg.attachmentType == "VIDEO" -> "🎥 Video"
-                pinnedMsg.attachmentType == "AUDIO" -> "🎤 Voice Note"
-                pinnedMsg.attachmentType == "DOCUMENT" -> "📄 Document"
-                pinnedMsg.attachmentType == "LOCATION" -> "📍 Location"
+                pinnedMsg.attachmentType == "IMAGE" -> "Photo"
+                pinnedMsg.attachmentType == "VIDEO" -> "Video"
+                pinnedMsg.attachmentType == "AUDIO" -> "Voice Note"
+                pinnedMsg.attachmentType == "DOCUMENT" -> "Document"
+                pinnedMsg.attachmentType == "LOCATION" -> "Location"
                 else -> pinnedMsg.messageText ?: "Pinned message"
             }
         } else {
@@ -577,6 +638,114 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
 
         cachedMessageList[idx].reactions = nextMap
         adapter.updateMessageReaction(messageId, nextMap)
+    }
+
+    private fun showCustomEmojiReactionDialog(msg: ChatMessage) {
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, (8 * density).toInt())
+        }
+
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, (12 * density).toInt())
+        }
+        val extraEmojis = listOf("🔥", "🎉", "💯", "😍", "🤔", "👏", "✨", "🥳")
+        val input = EditText(this).apply {
+            hint = "Type or pick any emoji"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+
+        var dlg: AlertDialog? = null
+        extraEmojis.forEach { em ->
+            val tv = TextView(this).apply {
+                text = em
+                textSize = 22f
+                setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+                setOnClickListener {
+                    triggerHapticFeedback()
+                    applyOptimisticReaction(msg.id, em)
+                    MessageDispatchManager.emitReaction(msg.id, em, targetUserId)
+                    dlg?.dismiss()
+                }
+            }
+            quickRow.addView(tv)
+        }
+        container.addView(quickRow)
+        container.addView(input)
+
+        dlg = AlertDialog.Builder(this)
+            .setTitle("Custom Reaction")
+            .setView(container)
+            .setPositiveButton("React") { _, _ ->
+                val raw = input.text?.toString()?.trim().orEmpty()
+                if (raw.isNotEmpty()) {
+                    val emoji = raw.take(8)
+                    triggerHapticFeedback()
+                    applyOptimisticReaction(msg.id, emoji)
+                    MessageDispatchManager.emitReaction(msg.id, emoji, targetUserId)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .create()
+        dlg.show()
+        input.requestFocus()
+    }
+
+    private fun handlePickedRichContent(uri: Uri, mimeType: String?) {
+        val resolvedMime = mimeType?.lowercase() ?: ""
+        if (resolvedMime.contains("gif") || resolvedMime.contains("webp")) {
+            val replyId = activeQuotedMessage?.id
+            clearActiveReply()
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    val rawBytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    if (rawBytes != null && rawBytes.isNotEmpty()) {
+                        val isGif = resolvedMime.contains("gif")
+                        val bytes = if (isGif) {
+                            com.chatapp.horizon.utils.RichMediaCompressor.compressGif(rawBytes)
+                        } else {
+                            com.chatapp.horizon.utils.RichMediaCompressor.compressSticker(rawBytes)
+                        }
+                        val ext = if (isGif) "gif" else "webp"
+                        val fileName = "rich_${System.currentTimeMillis()}.$ext"
+                        val uploadResult = R2Uploader.uploadBinary(
+                            context = this@ChatActivity,
+                            bytes = bytes,
+                            uploadType = "chat_media",
+                            recipientUsername = targetUsername,
+                            mediaType = "image",
+                            fileName = fileName,
+                            contentType = if (isGif) "image/gif" else "image/webp",
+                            isViewOnce = false,
+                            explicitToken = authToken
+                        )
+                        withContext(Dispatchers.Main) {
+                            sendMessage(
+                                text = if (isGif) "GIF" else "Sticker",
+                                attachmentType = "IMAGE",
+                                attachmentUrl = uploadResult.publicUrl,
+                                thumbnailBlur = null,
+                                fileSizeBytes = bytes.size.toLong(),
+                                isViewOnce = false,
+                                replyToId = replyId
+                            )
+                        }
+                    }
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(this@ChatActivity, "Failed to send ${if (resolvedMime.contains("gif")) "GIF" else "sticker"}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        } else {
+            handlePickedImage(uri, viewOnce = false, caption = "")
+        }
     }
 
     private fun showReactionsAndContextMenu(msg: ChatMessage, anchorView: View? = null) {
@@ -649,6 +818,11 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
                     MessageDispatchManager.emitReaction(msg.id, emoji, targetUserId)
                     dialog.dismiss()
                 }
+            }
+
+            menuBinding.btnReactionCustom.setOnClickListener {
+                dialog.dismiss()
+                showCustomEmojiReactionDialog(msg)
             }
 
             // WhatsApp/Telegram-style pop-in animation for the reaction pill
@@ -1117,7 +1291,7 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
     // CAMERA & MEDIA PICKERS
     // ==========================================
     private fun openCameraChoiceDialog() {
-        val options = arrayOf("📸 Take Photo", "🎥 Record Video")
+        val options = arrayOf("Take Photo", "Record Video")
         AlertDialog.Builder(this)
             .setTitle("Camera")
             .setItems(options) { _, which ->
@@ -1143,7 +1317,7 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
         captureVideoLauncher.launch(cameraOutputUri)
     }
 
-    private fun handleCapturedVideo(uri: Uri) {
+    private fun handleCapturedVideo(uri: Uri, viewOnce: Boolean = false, caption: String = "") {
         val replyId = activeQuotedMessage?.id
         clearActiveReply()
 
@@ -1201,7 +1375,6 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
                 }
 
                 val metaThumb = (thumbBase64 ?: "") + ";dur:" + durationText
-                val viewOnce = isViewOnceActive
                 val fileName = "video_${currentTempId}.mp4"
 
                 val uploadResult = R2Uploader.uploadBinary(
@@ -1218,10 +1391,8 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
                 val finalUrl = uploadResult.publicUrl
 
                 withContext(Dispatchers.Main) {
-                    isViewOnceActive = false
-                    updateViewOnceToggleUI()
                     sendMessage(
-                        text = durationText,
+                        text = caption.ifEmpty { durationText },
                         attachmentType = "VIDEO",
                         attachmentUrl = finalUrl,
                         thumbnailBlur = metaThumb,
@@ -1245,35 +1416,14 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
         val sheetBinding = DialogAttachmentPickerBinding.inflate(layoutInflater)
         bottomSheet.setContentView(sheetBinding.root)
 
-        sheetBinding.switchViewOnce.isChecked = isViewOnceActive
-        sheetBinding.switchViewOnce.setOnCheckedChangeListener { _, isChecked ->
-            isViewOnceActive = isChecked
-            updateViewOnceToggleUI()
-        }
-
         sheetBinding.btnOptionGallery.setOnClickListener {
             bottomSheet.dismiss()
-            imagePickerLauncher.launch("image/*")
-        }
-
-        sheetBinding.btnOptionVideo.setOnClickListener {
-            bottomSheet.dismiss()
-            val choices = arrayOf("📁 Choose Video from Gallery", "🎥 Record Video with Camera")
-            AlertDialog.Builder(this)
-                .setTitle("Send Video")
-                .setItems(choices) { _, which ->
-                    when (which) {
-                        0 -> videoPickerLauncher.launch("video/*")
-                        1 -> {
-                            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                            } else {
-                                launchNativeCameraVideo()
-                            }
-                        }
-                    }
-                }
-                .show()
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+            }
+            mediaPickerLauncher.launch(intent)
         }
 
         sheetBinding.btnOptionDocument.setOnClickListener {
@@ -1290,11 +1440,6 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
             }
         }
 
-        sheetBinding.btnOptionVoice.setOnClickListener {
-            bottomSheet.dismiss()
-            Toast.makeText(this, "Hold the mic icon on the bottom right to record voice notes", Toast.LENGTH_LONG).show()
-        }
-
         sheetBinding.btnOptionLocation.setOnClickListener {
             bottomSheet.dismiss()
             sendLocation()
@@ -1303,15 +1448,261 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
         bottomSheet.show()
     }
 
-    private fun handlePickedImage(uri: Uri) {
+    private fun showMediaPreview(uri: Uri, type: String) {
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val pBinding = com.chatapp.horizon.databinding.DialogMediaPreviewBinding.inflate(layoutInflater)
+        dialog.setContentView(pBinding.root)
+
+        var viewOnceSelected = false
+        var activeBitmap: Bitmap? = null
+        var originalBitmap: Bitmap? = null
+        var videoDurationMs = 0L
+        var trimStartMs = 0L
+        var trimEndMs = 0L
+
+        fun updatePreviewViewOnceUI() {
+            if (viewOnceSelected) {
+                pBinding.btnPreviewViewOnce.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#86EFAC"))
+                pBinding.ivPreviewViewOnce.setColorFilter(android.graphics.Color.parseColor("#111111"))
+                pBinding.tvPreviewViewOnce.setTextColor(android.graphics.Color.parseColor("#111111"))
+            } else {
+                pBinding.btnPreviewViewOnce.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#27272A"))
+                pBinding.ivPreviewViewOnce.setColorFilter(android.graphics.Color.WHITE)
+                pBinding.tvPreviewViewOnce.setTextColor(android.graphics.Color.WHITE)
+            }
+        }
+
+        pBinding.btnPreviewClose.setOnClickListener { dialog.dismiss() }
+        pBinding.btnPreviewViewOnce.setOnClickListener {
+            viewOnceSelected = !viewOnceSelected
+            updatePreviewViewOnceUI()
+        }
+
+        when (type) {
+            "IMAGE" -> {
+                pBinding.ivPreviewImage.visibility = View.VISIBLE
+                pBinding.btnPreviewCrop.visibility = View.VISIBLE
+                pBinding.btnPreviewViewOnce.visibility = View.VISIBLE
+
+                lifecycleScope.launch(Dispatchers.IO) {
+                    try {
+                        val stream = contentResolver.openInputStream(uri)
+                        val decoded = BitmapFactory.decodeStream(stream)
+                        stream?.close()
+                        if (decoded != null) {
+                            val maxDim = 1280
+                            val ratio = Math.min(1.0, maxDim.toDouble() / Math.max(decoded.width, decoded.height))
+                            val scaled = if (ratio < 1.0) {
+                                Bitmap.createScaledBitmap(decoded, (decoded.width * ratio).toInt(), (decoded.height * ratio).toInt(), true)
+                            } else decoded
+                            originalBitmap = scaled
+                            activeBitmap = scaled
+                            withContext(Dispatchers.Main) {
+                                pBinding.ivPreviewImage.setImageBitmap(activeBitmap)
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                pBinding.btnPreviewCrop.setOnClickListener {
+                    if (!pBinding.ivPreviewImage.isCropEnabled) {
+                        pBinding.ivPreviewImage.isCropEnabled = true
+                        pBinding.btnPreviewCrop.text = "Apply Crop"
+                        pBinding.btnPreviewCrop.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#86EFAC"))
+                        pBinding.btnPreviewCrop.setTextColor(Color.parseColor("#111111"))
+                        pBinding.btnPreviewCropReset.visibility = View.VISIBLE
+                    } else {
+                        val cropped = pBinding.ivPreviewImage.getCroppedBitmap()
+                        if (cropped != null) {
+                            activeBitmap = cropped
+                            pBinding.ivPreviewImage.setImageBitmap(cropped)
+                        }
+                        pBinding.ivPreviewImage.isCropEnabled = false
+                        pBinding.btnPreviewCrop.text = "Crop"
+                        pBinding.btnPreviewCrop.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#27272A"))
+                        pBinding.btnPreviewCrop.setTextColor(Color.WHITE)
+                    }
+                }
+
+                pBinding.btnPreviewCropReset.setOnClickListener {
+                    val orig = originalBitmap ?: return@setOnClickListener
+                    activeBitmap = orig
+                    pBinding.ivPreviewImage.setImageBitmap(orig)
+                    pBinding.ivPreviewImage.isCropEnabled = false
+                    pBinding.btnPreviewCrop.text = "Crop"
+                    pBinding.btnPreviewCrop.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#27272A"))
+                    pBinding.btnPreviewCrop.setTextColor(Color.WHITE)
+                    pBinding.btnPreviewCropReset.visibility = View.GONE
+                }
+            }
+
+            "VIDEO" -> {
+                pBinding.layoutVideoPreview.visibility = View.VISIBLE
+                pBinding.layoutVideoTrim.visibility = View.VISIBLE
+                pBinding.btnPreviewViewOnce.visibility = View.VISIBLE
+                pBinding.vvPreviewVideo.setVideoURI(uri)
+
+                pBinding.vvPreviewVideo.setOnPreparedListener { mp ->
+                    videoDurationMs = mp.duration.toLong().coerceAtLeast(1000L)
+                    trimStartMs = 0L
+                    trimEndMs = videoDurationMs
+                    pBinding.tvTrimRange.text = "${formatDurationMs(trimStartMs)} - ${formatDurationMs(trimEndMs)}"
+                    pBinding.timelineTrimmer.setVideo(this, uri, videoDurationMs)
+                    pBinding.vvPreviewVideo.seekTo(100)
+                }
+
+                pBinding.btnPreviewVideoPlay.setOnClickListener {
+                    if (pBinding.vvPreviewVideo.isPlaying) {
+                        pBinding.vvPreviewVideo.pause()
+                        pBinding.btnPreviewVideoPlay.visibility = View.VISIBLE
+                    } else {
+                        pBinding.vvPreviewVideo.seekTo(trimStartMs.toInt())
+                        pBinding.vvPreviewVideo.start()
+                        pBinding.btnPreviewVideoPlay.visibility = View.GONE
+                    }
+                }
+                pBinding.vvPreviewVideo.setOnCompletionListener {
+                    pBinding.btnPreviewVideoPlay.visibility = View.VISIBLE
+                }
+
+                pBinding.timelineTrimmer.onRangeChanged = { sMs, eMs, isStart ->
+                    trimStartMs = sMs
+                    trimEndMs = eMs
+                    pBinding.tvTrimRange.text = "${formatDurationMs(trimStartMs)} - ${formatDurationMs(trimEndMs)}"
+                    if (isStart) {
+                        pBinding.vvPreviewVideo.seekTo(trimStartMs.toInt())
+                    } else {
+                        pBinding.vvPreviewVideo.seekTo(trimEndMs.toInt())
+                    }
+                }
+            }
+
+            "DOCUMENT" -> {
+                pBinding.layoutDocPreview.visibility = View.VISIBLE
+                var docName = "Document"
+                var docSize = 0L
+                try {
+                    contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (cursor.moveToFirst()) {
+                            if (nameIndex != -1) docName = cursor.getString(nameIndex) ?: docName
+                            if (sizeIndex != -1) docSize = cursor.getLong(sizeIndex)
+                        }
+                    }
+                } catch (_: Exception) {}
+                pBinding.tvPreviewDocName.text = docName
+                val mb = docSize / (1024.0 * 1024.0)
+                pBinding.tvPreviewDocSize.text = if (mb >= 1.0) String.format("%.1f MB", mb) else "${(docSize / 1024).coerceAtLeast(1)} KB"
+            }
+        }
+
+        pBinding.btnPreviewSend.setOnClickListener {
+            val caption = pBinding.etPreviewCaption.text?.toString()?.trim().orEmpty()
+            dialog.dismiss()
+            when (type) {
+                "IMAGE" -> {
+                    val finalBmp = if (pBinding.ivPreviewImage.isCropEnabled) {
+                        pBinding.ivPreviewImage.getCroppedBitmap() ?: activeBitmap
+                    } else activeBitmap
+                    handlePickedImage(uri, viewOnceSelected, caption, finalBmp)
+                }
+                "VIDEO" -> {
+                    if (videoDurationMs > 0 && (trimStartMs > 0L || trimEndMs < videoDurationMs)) {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            val trimmedFile = trimVideoToFile(uri, trimStartMs, trimEndMs)
+                            val sendUri = if (trimmedFile != null) Uri.fromFile(trimmedFile) else uri
+                            withContext(Dispatchers.Main) {
+                                handleCapturedVideo(sendUri, viewOnceSelected, caption)
+                            }
+                        }
+                    } else {
+                        handleCapturedVideo(uri, viewOnceSelected, caption)
+                    }
+                }
+                "DOCUMENT" -> handlePickedDocument(uri)
+            }
+        }
+
+        dialog.show()
+    }
+
+    private fun cropToAspectRatio(src: Bitmap, ratioW: Float, ratioH: Float): Bitmap {
+        val targetRatio = ratioW / ratioH
+        val srcRatio = src.width.toFloat() / src.height.toFloat()
+        return if (srcRatio > targetRatio) {
+            val newWidth = (src.height * targetRatio).toInt().coerceAtLeast(1)
+            val xOffset = ((src.width - newWidth) / 2).coerceAtLeast(0)
+            Bitmap.createBitmap(src, xOffset, 0, newWidth, src.height)
+        } else {
+            val newHeight = (src.width / targetRatio).toInt().coerceAtLeast(1)
+            val yOffset = ((src.height - newHeight) / 2).coerceAtLeast(0)
+            Bitmap.createBitmap(src, 0, yOffset, src.width, newHeight)
+        }
+    }
+
+    private fun formatDurationMs(ms: Long): String {
+        val totalSec = (ms / 1000L).toInt().coerceAtLeast(0)
+        return String.format("%d:%02d", totalSec / 60, totalSec % 60)
+    }
+
+    private fun trimVideoToFile(sourceUri: Uri, startMs: Long, endMs: Long): File? {
+        val outFile = File(cacheDir, "trimmed_${System.currentTimeMillis()}.mp4")
+        val extractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        return try {
+            extractor.setDataSource(this, sourceUri, null)
+            muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val trackIndexMap = mutableMapOf<Int, Int>()
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("video/") || mime.startsWith("audio/")) {
+                    extractor.selectTrack(i)
+                    trackIndexMap[i] = muxer.addTrack(format)
+                }
+            }
+            muxer.start()
+            val buffer = ByteBuffer.allocate(1024 * 1024)
+            val bufferInfo = android.media.MediaCodec.BufferInfo()
+            extractor.seekTo(startMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            val endUs = endMs * 1000L
+            while (true) {
+                bufferInfo.offset = 0
+                bufferInfo.size = extractor.readSampleData(buffer, 0)
+                if (bufferInfo.size < 0) break
+                val sampleTime = extractor.sampleTime
+                if (sampleTime > endUs) break
+                bufferInfo.presentationTimeUs = sampleTime
+                bufferInfo.flags = extractor.sampleFlags
+                val trackIdx = trackIndexMap[extractor.sampleTrackIndex]
+                if (trackIdx != null) {
+                    muxer.writeSampleData(trackIdx, buffer, bufferInfo)
+                }
+                extractor.advance()
+            }
+            outFile
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        } finally {
+            try { muxer?.stop(); muxer?.release() } catch (_: Exception) {}
+            try { extractor.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun handlePickedImage(uri: Uri, viewOnce: Boolean = false, caption: String = "", preCroppedBitmap: Bitmap? = null) {
         val replyId = activeQuotedMessage?.id
         clearActiveReply()
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val inputStream = contentResolver.openInputStream(uri)
-                val originalBitmap = BitmapFactory.decodeStream(inputStream)
-                inputStream?.close()
+                val originalBitmap = preCroppedBitmap ?: run {
+                    val inputStream = contentResolver.openInputStream(uri)
+                    val decoded = BitmapFactory.decodeStream(inputStream)
+                    inputStream?.close()
+                    decoded
+                }
 
                 if (originalBitmap != null) {
                     val maxDim = 1280
@@ -1334,12 +1725,6 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
                     val imageBytes = fullStream.toByteArray()
                     val fullSize = imageBytes.size.toLong()
 
-                    val viewOnce = isViewOnceActive
-                    withContext(Dispatchers.Main) {
-                        isViewOnceActive = false
-                        updateViewOnceToggleUI()
-                    }
-
                     val fileName = "photo_${System.currentTimeMillis()}.jpg"
                     val uploadResult = R2Uploader.uploadBinary(
                         context = this@ChatActivity,
@@ -1356,7 +1741,7 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
 
                     withContext(Dispatchers.Main) {
                         sendMessage(
-                            text = if (viewOnce) "View Once Photo" else "Photo",
+                            text = caption.ifEmpty { if (viewOnce) "View Once Photo" else "Photo" },
                             attachmentType = "IMAGE",
                             attachmentUrl = finalUrl,
                             thumbnailBlur = thumbBase64,

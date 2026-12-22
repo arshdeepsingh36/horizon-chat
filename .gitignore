@@ -38,6 +38,10 @@ android/captures/
 logs/
 *.log
 npm-debug.log*
+
+# Local design references
+ref/
+icon.png
 yarn-debug.log*
 yarn-error.log*
 build.log

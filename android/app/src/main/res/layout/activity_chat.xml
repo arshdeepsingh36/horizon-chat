@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_base">
+    android:background="@drawable/bg_gradient_canvas">
 
     <!-- Top Bar -->
     <androidx.appcompat.widget.Toolbar
@@ -22,15 +22,15 @@
             android:layout_height="match_parent"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="4dp">
+            android:paddingHorizontal="12dp">
 
             <ImageView
                 android:id="@+id/btnBack"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:padding="8dp"
-                android:src="@android:drawable/ic_menu_revert"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:padding="10dp"
+                android:src="@drawable/ic_arrow_back"
+                android:background="@drawable/bg_mate_icon_btn"
                 app:tint="@color/text_primary" />
 
             <!-- Clickable Profile Header Area -->
@@ -113,21 +113,22 @@
             <!-- Action: Search in Conversation -->
             <ImageView
                 android:id="@+id/btnSearchChat"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:padding="8dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:padding="10dp"
                 android:src="@drawable/ic_search"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:background="@drawable/bg_mate_icon_btn"
                 app:tint="@color/text_primary" />
 
             <!-- Action: View Full Contact Profile -->
             <ImageView
                 android:id="@+id/btnInfoProfile"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:padding="8dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:padding="10dp"
                 android:src="@drawable/ic_info"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:background="@drawable/bg_mate_icon_btn"
                 app:tint="@color/text_primary" />
 
         </LinearLayout>
@@ -229,7 +230,7 @@
             android:id="@+id/btnCloseInChatSearch"
             android:layout_width="24dp"
             android:layout_height="24dp"
-            android:src="@android:drawable/ic_menu_close_clear_cancel"
+            android:src="@drawable/ic_close"
             android:padding="4dp"
             android:layout_marginEnd="8dp"
             app:tint="@color/text_muted" />
@@ -312,80 +313,98 @@
                 android:focusable="true" />
         </LinearLayout>
 
-        <!-- 1. Normal Text & Media Input Bar -->
+        <!-- 1. Mate Pill Composer -->
         <LinearLayout
             android:id="@+id/layoutNormalInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:padding="8dp"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <ImageView
-                android:id="@+id/btnAttachment"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:src="@drawable/ic_attach_gallery"
-                app:tint="@color/text_muted"
-                android:padding="4dp"
-                android:clickable="true"
-                android:focusable="true" />
-
-            <ImageView
-                android:id="@+id/btnCamera"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:src="@drawable/ic_camera"
-                app:tint="@color/text_muted"
-                android:padding="4dp"
-                android:layout_marginStart="2dp"
-                android:clickable="true"
-                android:focusable="true" />
-
-            <EditText
-                android:id="@+id/etMessage"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:background="@null"
-                android:hint="Message"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_muted"
-                android:paddingHorizontal="10dp"
-                android:maxLines="4" />
+                android:background="@drawable/bg_mate_composer_pill"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="5dp">
 
-            <!-- View-Once Toggle Button (1-circle icon) -->
-            <ImageView
-                android:id="@+id/btnViewOnceToggle"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginEnd="6dp"
-                android:src="@drawable/ic_view_once"
-                app:tint="@color/text_muted"
-                android:padding="4dp"
-                android:clickable="true"
-                android:focusable="true" />
+                <ImageView
+                    android:id="@+id/btnAttachment"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:src="@drawable/ic_add"
+                    app:tint="@color/text_primary"
+                    android:padding="8dp"
+                    android:background="@drawable/bg_mate_pill_inactive"
+                    android:clickable="true"
+                    android:focusable="true" />
 
-            <!-- Hold-to-Record Microphone Button -->
-            <com.google.android.material.floatingactionbutton.FloatingActionButton
-                android:id="@+id/btnMic"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:backgroundTint="@color/accent_amber"
-                app:fabCustomSize="42dp"
-                app:tint="@color/bg_base"
-                android:src="@drawable/ic_mic" />
+                <ImageView
+                    android:id="@+id/btnCamera"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:src="@drawable/ic_camera"
+                    app:tint="@color/text_muted"
+                    android:padding="6dp"
+                    android:layout_marginStart="2dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true" />
 
-            <!-- Send Button (Shown when text is typed) -->
-            <com.google.android.material.floatingactionbutton.FloatingActionButton
-                android:id="@+id/btnSend"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:visibility="gone"
-                android:backgroundTint="@color/accent_amber"
-                app:fabCustomSize="42dp"
-                app:tint="@color/bg_base"
-                android:src="@android:drawable/ic_menu_send" />
+                <EditText
+                    android:id="@+id/etMessage"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@null"
+                    android:hint="Message..."
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="15sp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="6dp"
+                    android:maxLines="4" />
+
+                <!-- View-Once Toggle Button removed from chat bar (moved to preview) -->
+                <ImageView
+                    android:id="@+id/btnViewOnceToggle"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:visibility="gone"
+                    android:src="@drawable/ic_view_once" />
+
+                <!-- Hold-to-Record Microphone Button -->
+                <ImageView
+                    android:id="@+id/btnMic"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_mic"
+                    app:tint="@color/text_primary"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <!-- Send Button (Shown when text is typed) -->
+                <ImageView
+                    android:id="@+id/btnSend"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="4dp"
+                    android:visibility="gone"
+                    android:background="@drawable/bg_mate_pill_active"
+                    android:padding="9dp"
+                    app:tint="@color/pill_active_text"
+                    android:src="@drawable/ic_send"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+            </LinearLayout>
 
         </LinearLayout>
 
@@ -499,9 +518,10 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:backgroundTint="@color/accent_amber"
-                app:fabCustomSize="42dp"
+                app:fabCustomSize="44dp"
+                app:elevation="0dp"
                 app:tint="@color/bg_base"
-                android:src="@android:drawable/ic_menu_send" />
+                android:src="@drawable/ic_send" />
 
         </LinearLayout>
 

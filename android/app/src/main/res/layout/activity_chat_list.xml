@@ -3,71 +3,80 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_base">
+    android:background="@drawable/bg_gradient_canvas">
 
-    <com.google.android.material.appbar.AppBarLayout
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/surface">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-        <androidx.appcompat.widget.Toolbar
-            android:id="@+id/toolbar"
+        <!-- Mate Top Header -->
+        <RelativeLayout
             android:layout_width="match_parent"
-            android:layout_height="?attr/actionBarSize">
-
-            <TextView
-                android:id="@+id/tvAppTitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Messages"
-                android:textColor="@color/text_primary"
-                android:textSize="20sp"
-                android:textStyle="bold" />
+            android:layout_height="60dp"
+            android:paddingHorizontal="16dp">
 
             <ImageView
                 android:id="@+id/btnAdminDashboard"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_gravity="end"
-                android:layout_marginEnd="12dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_alignParentStart="true"
+                android:layout_centerVertical="true"
+                android:background="@drawable/bg_mate_icon_btn"
                 android:src="@drawable/ic_sparkles"
-                app:tint="@color/accent_amber"
-                android:padding="4dp"
+                app:tint="@color/text_primary"
+                android:padding="10dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:visibility="gone"
                 android:contentDescription="Admin Dashboard" />
 
+            <TextView
+                android:id="@+id/tvAppTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_centerInParent="true"
+                android:layout_marginHorizontal="52dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="Good morning!"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
             <ImageView
                 android:id="@+id/btnSettings"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_gravity="end"
-                android:layout_marginEnd="16dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:background="@drawable/bg_mate_icon_btn"
                 android:src="@drawable/ic_settings"
-                android:padding="4dp"
+                app:tint="@color/text_primary"
+                android:padding="10dp"
                 android:clickable="true"
-                android:focusable="true" />
+                android:focusable="true"
+                android:contentDescription="Settings" />
 
-        </androidx.appcompat.widget.Toolbar>
+        </RelativeLayout>
 
+        <!-- Mate Pill Search Bar -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="44dp"
             android:orientation="horizontal"
             android:layout_marginHorizontal="16dp"
             android:layout_marginBottom="12dp"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="8dp"
-            android:background="@drawable/input_bg"
+            android:paddingHorizontal="14dp"
+            android:background="@drawable/bg_search_input"
             android:gravity="center_vertical">
 
             <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
                 android:src="@drawable/ic_search"
                 app:tint="@color/text_muted"
-                android:layout_marginEnd="8dp" />
+                android:layout_marginEnd="10dp" />
 
             <EditText
                 android:id="@+id/etSearchUsers"
@@ -75,7 +84,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:background="@null"
-                android:hint="Search conversations or users..."
+                android:hint="Search..."
                 android:textColor="@color/text_primary"
                 android:textColorHint="@color/text_muted"
                 android:textSize="14sp"
@@ -84,47 +93,110 @@
 
             <ImageView
                 android:id="@+id/btnClearSearch"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:src="@drawable/ic_clear_chat"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:src="@drawable/ic_close"
                 app:tint="@color/text_muted"
                 android:visibility="gone"
                 android:clickable="true"
                 android:focusable="true" />
         </LinearLayout>
 
-    </com.google.android.material.appbar.AppBarLayout>
-
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior">
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rvConversationList"
+        <!-- Mate Horizontal Filter Pills -->
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <TextView
-            android:id="@+id/tvEmptySearch"
-            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:text="No conversations or users found"
-            android:textColor="@color/text_muted"
-            android:textSize="14sp"
-            android:visibility="gone" />
-    </FrameLayout>
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:paddingBottom="10dp"
+            android:gravity="center_vertical">
 
-    <!-- Start New Chat Floating Action Button -->
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
+            <TextView
+                android:id="@+id/pillFilterAll"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:gravity="center"
+                android:paddingHorizontal="18dp"
+                android:background="@drawable/bg_mate_pill_active"
+                android:text="All"
+                android:textColor="@color/pill_active_text"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/pillFilterUnread"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="8dp"
+                android:gravity="center"
+                android:paddingHorizontal="18dp"
+                android:background="@drawable/bg_mate_pill_inactive"
+                android:text="Unread"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/pillFilterOnline"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="8dp"
+                android:gravity="center"
+                android:paddingHorizontal="18dp"
+                android:background="@drawable/bg_mate_pill_inactive"
+                android:text="Online"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:clickable="true"
+                android:focusable="true" />
+
+        </LinearLayout>
+
+        <!-- Conversations Recycler -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvConversationList"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingHorizontal="12dp"
+                android:paddingBottom="96dp" />
+
+            <TextView
+                android:id="@+id/tvEmptySearch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:text="No conversations or users found"
+                android:textColor="@color/text_muted"
+                android:textSize="14sp"
+                android:visibility="gone" />
+        </FrameLayout>
+
+    </LinearLayout>
+
+    <!-- Bottom-Right '+' New Chat Button -->
+    <ImageView
         android:id="@+id/fabNewChat"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
         android:layout_gravity="bottom|end"
-        android:layout_margin="20dp"
-        android:backgroundTint="@color/accent_amber"
-        app:tint="@color/bg_base"
-        android:src="@android:drawable/ic_input_add" />
+        android:layout_marginEnd="20dp"
+        android:layout_marginBottom="24dp"
+        android:background="@drawable/bg_mate_pill_active"
+        android:elevation="6dp"
+        android:src="@drawable/ic_add"
+        app:tint="@color/pill_active_text"
+        android:padding="16dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:contentDescription="New Chat" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

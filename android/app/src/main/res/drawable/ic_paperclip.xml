@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <!-- Phosphor Paperclip -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="18"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M160,80L76.69,164.69a16,16 0 0,0 22.62,22.62L198.63,88a32,32 0 0,0 -45.26,-45.26L54.06,142.06a48,48 0 0,0 67.88,67.88L204,128" />
+</vector>

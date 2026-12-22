@@ -1,33 +1,44 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  ArrowBendUpLeft,
+  Smiley,
+  PencilSimple,
+  Trash,
+  Paperclip as PhPaperclip,
+  PaperPlaneTilt,
+  Microphone,
+  Image as PhImage,
+  FilmStrip,
+  FileText as PhFileText,
+  Eye as PhEye,
+  Plus as PhPlus,
+  Phone as PhPhone,
+  VideoCamera as PhVideoCamera,
   ArrowLeft,
   Paperclip,
-  Send,
+  PaperPlaneTilt as Send,
   Check,
-  CheckCheck,
-  Download,
-  Loader2,
+  Checks as CheckCheck,
+  DownloadSimple as Download,
+  CircleNotch as Loader2,
   Image as ImageIcon,
   Clock,
   Play,
   Pause,
-  Mic,
+  Microphone as Mic,
   FileText,
-  Film,
-  ExternalLink,
-  Share2,
+  FilmStrip as Film,
+  ArrowSquareOut as ExternalLink,
+  ArrowBendUpLeft as Share2,
   X,
   Eye,
-  Trash2,
-  Radio,
-  Sparkles,
-  Smile,
-  Camera,
-  FolderOpen,
-  ZoomIn,
-  ZoomOut,
-  RotateCcw
-} from 'lucide-react';
+  Trash as Trash2,
+  Broadcast as Radio,
+  Smiley as Smile,
+  MagnifyingGlassPlus as ZoomIn,
+  MagnifyingGlassMinus as ZoomOut,
+  ArrowCounterClockwise as RotateCcw
+} from '@phosphor-icons/react';
 import { uploadToR2, sanitizeMediaUrl } from '../utils/r2Upload';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -1015,27 +1026,28 @@ export default function HorizonChatView({
 
   return (
     <div className="horizon-direct-view">
-      {/* Top App Bar (activity_chat.xml) */}
+      {/* Top App Bar (Mate UI) */}
       <div className="horizon-chat-toolbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
           <button
             onClick={onBack}
-            className="horizon-dock-clip"
+            className="mate-icon-btn"
             id="btnBack"
             title="Back to conversations"
+            aria-label="Back to conversations"
           >
-            <ArrowLeft size={20} />
+            <ArrowLeft size={18} />
           </button>
 
           <div
             className="horizon-partner-info"
             onClick={() => setShowProfileModal(true)}
-            style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px', padding: '4px 8px', borderRadius: '8px', transition: 'background 0.2s' }}
+            style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px', padding: '4px', borderRadius: '10px', minWidth: 0 }}
             title="View Contact Profile"
           >
             <div
               className={`horizon-cell-avatar ${isPartnerOnline ? 'online' : ''}`}
-              style={{ width: '38px', height: '38px', fontSize: '14px' }}
+              style={{ width: '40px', height: '40px', fontSize: '14px' }}
             >
               {(partner.avatarUrl || partner.avatar_url) && !failedImages[partner.avatarUrl || partner.avatar_url] ? (
                 <img
@@ -1049,15 +1061,36 @@ export default function HorizonChatView({
               )}
             </div>
 
-            <div>
-              <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--color-text-primary)' }}>
-                @{partner.username}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '15px', fontWeight: 700, color: '#111111', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {partner.displayName || partner.username}
               </div>
-              <div className={`horizon-presence-badge ${isPartnerOnline ? 'online' : 'offline'}`}>
-                {isPartnerOnline ? 'online' : 'offline'}
+              <div style={{ fontSize: '12px', fontWeight: 500, color: isPartnerOnline ? '#22C55E' : 'var(--color-text-muted)' }}>
+                {isPartnerOnline ? 'Online' : 'Offline'}
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="horizon-toolbar-actions">
+          <button
+            type="button"
+            className="mate-icon-btn"
+            onClick={() => setShowProfileModal(true)}
+            title="Voice Call / Contact Info"
+            aria-label="Voice Call"
+          >
+            <PhPhone size={18} />
+          </button>
+          <button
+            type="button"
+            className="mate-icon-btn"
+            onClick={() => setShowProfileModal(true)}
+            title="Video Call / Contact Info"
+            aria-label="Video Call"
+          >
+            <PhVideoCamera size={18} />
+          </button>
         </div>
       </div>
 
@@ -1076,8 +1109,8 @@ export default function HorizonChatView({
         )}
 
         {!hasMoreOlder && messages.length > 0 && (
-          <div style={{ textAlign: 'center', padding: '8px 0', fontSize: '11px', color: 'var(--color-text-muted)' }}>
-            Beginning of cloud conversation
+          <div className="mate-date-pill">
+            Today
           </div>
         )}
 
@@ -1344,7 +1377,7 @@ export default function HorizonChatView({
                         />
                       ) : (
                         <div style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-accent-amber)' }}>
-                          <Film size={20} />
+                          <FilmStrip size={20} weight="duotone" />
                           <span style={{ fontSize: '13px' }}>Video Attachment ({formatFileSize(msg.fileSizeBytes)})</span>
                         </div>
                       )}
@@ -1385,7 +1418,7 @@ export default function HorizonChatView({
                           flexShrink: 0
                         }}
                       >
-                        <FileText size={20} />
+                        <PhFileText size={20} weight="duotone" />
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: '13px', fontWeight: 600, color: '#F8FAFC', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
@@ -1562,7 +1595,7 @@ export default function HorizonChatView({
                         onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
                         onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
                       >
-                        <Share2 size={13} color="var(--color-accent-amber)" />
+                        <ArrowBendUpLeft size={14} weight="duotone" color="var(--color-accent-amber)" />
                         <span>Reply</span>
                       </button>
 
@@ -1589,7 +1622,7 @@ export default function HorizonChatView({
                         onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
                         onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
                       >
-                        <Smile size={13} color="var(--color-accent-amber)" />
+                        <Smiley size={14} weight="duotone" color="var(--color-accent-amber)" />
                         <span>Add Reaction</span>
                       </button>
 
@@ -1619,6 +1652,7 @@ export default function HorizonChatView({
                           onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
                           onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
                         >
+                          <PencilSimple size={14} weight="duotone" color="var(--color-accent-amber)" />
                           <span>Edit</span>
                         </button>
                       )}
@@ -1643,7 +1677,7 @@ export default function HorizonChatView({
                         onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
                         onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
                       >
-                        <Trash2 size={13} color="#94A3B8" />
+                        <Trash size={14} weight="duotone" color="#94A3B8" />
                         <span>Delete for me</span>
                       </button>
 
@@ -1677,7 +1711,7 @@ export default function HorizonChatView({
                             onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.12)'}
                             onMouseLeave={(e) => e.currentTarget.style.background = 'none'}
                           >
-                            <Trash2 size={13} color="#EF4444" />
+                            <Trash size={14} weight="duotone" color="#EF4444" />
                             <span>Delete for everyone</span>
                           </button>
                         );
@@ -1790,7 +1824,7 @@ export default function HorizonChatView({
             style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: '#F8FAFC', cursor: 'pointer' }}
           >
             <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: 'rgba(59, 130, 246, 0.2)', border: '1px solid #3B82F6', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#60A5FA' }}>
-              <ImageIcon size={20} />
+              <PhImage size={20} weight="duotone" />
             </div>
             <span style={{ fontSize: '11px', fontWeight: 600 }}>Photos</span>
           </button>
@@ -1801,7 +1835,7 @@ export default function HorizonChatView({
             style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: '#F8FAFC', cursor: 'pointer' }}
           >
             <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: 'rgba(239, 68, 68, 0.2)', border: '1px solid #EF4444', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#F87171' }}>
-              <Film size={20} />
+              <FilmStrip size={20} weight="duotone" />
             </div>
             <span style={{ fontSize: '11px', fontWeight: 600 }}>Videos</span>
           </button>
@@ -1812,7 +1846,7 @@ export default function HorizonChatView({
             style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: '#F8FAFC', cursor: 'pointer' }}
           >
             <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: 'rgba(168, 85, 247, 0.2)', border: '1px solid #A855F7', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#C084FC' }}>
-              <Mic size={20} />
+              <Microphone size={20} weight="duotone" />
             </div>
             <span style={{ fontSize: '11px', fontWeight: 600 }}>Audio</span>
           </button>
@@ -1823,7 +1857,7 @@ export default function HorizonChatView({
             style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: '#F8FAFC', cursor: 'pointer' }}
           >
             <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: 'rgba(168, 85, 247, 0.2)', border: '1px solid #A855F7', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#C084FC' }}>
-              <FileText size={20} />
+              <PhFileText size={20} weight="duotone" />
             </div>
             <span style={{ fontSize: '11px', fontWeight: 600 }}>Document</span>
           </button>
@@ -1834,7 +1868,7 @@ export default function HorizonChatView({
             style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: isViewOnceSelected ? 'var(--color-accent-amber)' : '#94A3B8', cursor: 'pointer' }}
           >
             <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: isViewOnceSelected ? 'rgba(245, 158, 11, 0.3)' : 'rgba(255,255,255,0.06)', border: `1px solid ${isViewOnceSelected ? 'var(--color-accent-amber)' : 'rgba(255,255,255,0.1)'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: isViewOnceSelected ? 'var(--color-accent-amber)' : '#94A3B8' }}>
-              <Eye size={20} />
+              <PhEye size={20} weight="duotone" />
             </div>
             <span style={{ fontSize: '11px', fontWeight: 600 }}>{isViewOnceSelected ? '1-View: ON' : '1-View: OFF'}</span>
           </button>
@@ -1878,21 +1912,33 @@ export default function HorizonChatView({
             </div>
           </div>
         ) : (
-          /* Standard Input Bar */
-          <>
+          /* Mate Pill Composer */
+          <div className="horizon-composer-pill">
             <button
               type="button"
               onClick={() => setShowAttachMenu(!showAttachMenu)}
-              className="horizon-dock-clip"
-              style={{ color: showAttachMenu || isViewOnceSelected ? 'var(--color-accent-amber)' : undefined }}
-              title="Attach Media (Cloudflare R2)"
+              aria-label="Attach Media"
+              title="Attach Media"
               id="btnAttachMedia"
+              style={{
+                width: '34px',
+                height: '34px',
+                borderRadius: '50%',
+                border: '1px solid var(--color-border)',
+                backgroundColor: showAttachMenu || isViewOnceSelected ? '#111111' : '#FFFFFF',
+                color: showAttachMenu || isViewOnceSelected ? '#FFFFFF' : '#111111',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                flexShrink: 0
+              }}
             >
-              <Paperclip size={20} />
+              <PhPlus size={16} />
             </button>
 
             {isViewOnceSelected && (
-              <span style={{ padding: '2px 6px', backgroundColor: 'rgba(245, 158, 11, 0.2)', border: '1px solid var(--color-accent-amber)', borderRadius: '6px', fontSize: '11px', color: 'var(--color-accent-amber)', fontWeight: 700, flexShrink: 0 }}>
+              <span style={{ padding: '2px 8px', backgroundColor: 'var(--pastel-yellow)', borderRadius: '999px', fontSize: '11px', color: '#111111', fontWeight: 600, flexShrink: 0 }}>
                 1-View
               </span>
             )}
@@ -1901,36 +1947,43 @@ export default function HorizonChatView({
               id="etMessageInput"
               type="text"
               className="horizon-input-box"
-              placeholder={uploadingMedia ? "Uploading to Cloudflare R2..." : "Message..."}
+              style={{ border: 'none', background: 'transparent', padding: '6px 8px' }}
+              placeholder={uploadingMedia ? 'Uploading...' : 'Message...'}
               disabled={uploadingMedia}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               autoComplete="off"
             />
 
-            {inputText.trim() ? (
-              <button
-                type="submit"
-                disabled={uploadingMedia}
-                className="horizon-send-fab"
-                id="btnSendMessage"
-                title="Send Message"
-              >
-                <Send size={18} style={{ marginLeft: '2px' }} />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={startVoiceRecording}
-                className="horizon-dock-clip"
-                style={{ color: 'var(--color-accent-amber)' }}
-                title="Record Voice Note"
-                id="btnRecordVoice"
-              >
-                <Mic size={20} />
-              </button>
-            )}
-          </>
+            <button
+              type="button"
+              onClick={startVoiceRecording}
+              className="horizon-dock-clip"
+              style={{ color: '#111111', padding: '6px' }}
+              title="Record Voice Note"
+              aria-label="Record Voice Note"
+              id="btnRecordVoice"
+            >
+              <Microphone size={19} />
+            </button>
+
+            <button
+              type="submit"
+              disabled={uploadingMedia || !inputText.trim()}
+              className="horizon-send-fab"
+              style={{
+                width: '36px',
+                height: '36px',
+                backgroundColor: '#111111',
+                opacity: inputText.trim() ? 1 : 0.35
+              }}
+              id="btnSendMessage"
+              title="Send Message"
+              aria-label="Send Message"
+            >
+              <PaperPlaneTilt size={16} weight="fill" style={{ marginLeft: '1px' }} />
+            </button>
+          </div>
         )}
       </form>
 

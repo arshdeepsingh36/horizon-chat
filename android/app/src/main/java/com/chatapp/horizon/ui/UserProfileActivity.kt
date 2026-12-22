@@ -24,6 +24,7 @@ import com.chatapp.horizon.R
 import com.chatapp.horizon.databinding.*
 import com.chatapp.horizon.models.*
 import com.chatapp.horizon.network.ApiClient
+import com.chatapp.horizon.utils.AppThemeHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,6 +75,14 @@ class UserProfileActivity : AppCompatActivity() {
         setupUI()
         loadUserProfile()
         loadSharedRepository()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val theme = AppThemeHelper.getTheme(this)
+        AppThemeHelper.applyWindowBars(window, theme)
+        AppThemeHelper.applyBackground(binding.root, theme)
+        switchTab(activeTab)
     }
 
     private fun setupUI() {
@@ -206,17 +215,22 @@ class UserProfileActivity : AppCompatActivity() {
     private fun switchTab(tabIndex: Int) {
         activeTab = tabIndex
 
-        val activeBg = ContextCompat.getDrawable(this, R.drawable.button_primary_glow)
-        val inactiveColor = ContextCompat.getColor(this, R.color.text_muted)
-        val activeColor = ContextCompat.getColor(this, R.color.text_primary)
+        val theme = AppThemeHelper.getTheme(this)
+        val density = resources.displayMetrics.density
+        fun makeActiveBg() = android.graphics.drawable.GradientDrawable().apply {
+            setColor(theme.accentBg)
+            cornerRadius = 10f * density
+        }
+        val inactiveColor = theme.textMuted
+        val activeColor = theme.accentText
 
-        binding.tabMedia.background = if (tabIndex == 0) activeBg else null
+        binding.tabMedia.background = if (tabIndex == 0) makeActiveBg() else null
         binding.tabMedia.setTextColor(if (tabIndex == 0) activeColor else inactiveColor)
 
-        binding.tabDocs.background = if (tabIndex == 1) activeBg else null
+        binding.tabDocs.background = if (tabIndex == 1) makeActiveBg() else null
         binding.tabDocs.setTextColor(if (tabIndex == 1) activeColor else inactiveColor)
 
-        binding.tabLinks.background = if (tabIndex == 2) activeBg else null
+        binding.tabLinks.background = if (tabIndex == 2) makeActiveBg() else null
         binding.tabLinks.setTextColor(if (tabIndex == 2) activeColor else inactiveColor)
 
         when (tabIndex) {

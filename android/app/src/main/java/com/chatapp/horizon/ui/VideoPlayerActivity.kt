@@ -16,9 +16,27 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.SeekBar
 import android.widget.Toast
+import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.media3.ui.AspectRatioFrameLayout
 import com.chatapp.horizon.R
 import com.chatapp.horizon.databinding.ActivityVideoPlayerBinding
 import kotlinx.coroutines.Dispatchers
@@ -39,19 +57,35 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var videoTimestamp: String = ""
     private var localVideoFile: File? = null
 
-    private var mediaPlayer: MediaPlayer? = null
+    private var exoPlayer: ExoPlayer? = null
+    private var trackSelector: DefaultTrackSelector? = null
     private var isMuted: Boolean = false
     private var isSeeking: Boolean = false
     private var isCropFill: Boolean = false
-    private var videoWidth: Int = 0
-    private var videoHeight: Int = 0
+    private var qualityMode: String = "auto" // "auto", "low", "hd"
+
+    companion object {
+        @Volatile
+        private var videoSimpleCache: SimpleCache? = null
+
+        @OptIn(UnstableApi::class)
+        fun getOrCreateCache(context: android.content.Context): SimpleCache {
+            return videoSimpleCache ?: synchronized(this) {
+                videoSimpleCache ?: SimpleCache(
+                    File(context.cacheDir, "exoplayer_cache"),
+                    LeastRecentlyUsedCacheEvictor(200L * 1024L * 1024L),
+                    StandaloneDatabaseProvider(context.applicationContext)
+                ).also { videoSimpleCache = it }
+            }
+        }
+    }
 
     private val progressHandler = Handler(Looper.getMainLooper())
     private var progressRunnable: Runnable? = null
 
     private val autoHideHandler = Handler(Looper.getMainLooper())
     private val autoHideRunnable = Runnable {
-        if (binding.videoView.isPlaying) {
+        if (exoPlayer?.isPlaying == true) {
             hideControls()
         }
     }
@@ -102,9 +136,9 @@ class VideoPlayerActivity : AppCompatActivity() {
         binding.sbVideoProgress.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
-                    val duration = binding.videoView.duration
+                    val duration = exoPlayer?.duration ?: 0L
                     if (duration > 0) {
-                        val newPosition = (duration * (progress / 100.0)).toInt()
+                        val newPosition = ((duration * progress) / 100L).toInt()
                         binding.tvCurrentTime.text = formatTime(newPosition)
                     }
                 }
@@ -117,11 +151,11 @@ class VideoPlayerActivity : AppCompatActivity() {
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 isSeeking = false
-                val duration = binding.videoView.duration
+                val duration = exoPlayer?.duration ?: 0L
                 val progress = seekBar?.progress ?: 0
                 if (duration > 0) {
-                    val newPosition = (duration * (progress / 100.0)).toInt()
-                    binding.videoView.seekTo(newPosition)
+                    val newPosition = (duration * progress) / 100L
+                    exoPlayer?.seekTo(newPosition)
                 }
                 resetAutoHide()
             }
@@ -131,7 +165,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         binding.videoContainer.setOnClickListener {
             toggleControls()
         }
-        binding.videoView.setOnClickListener {
+        binding.playerView.setOnClickListener {
             toggleControls()
         }
     }
@@ -205,7 +239,17 @@ class VideoPlayerActivity : AppCompatActivity() {
                     }
                 }
 
-                // 3. Remote HTTP URL
+                // 3. Remote HTTP URL (Check local cache first, otherwise stream immediately with ExoPlayer)
+                val cacheDir = File(cacheDir, "video_cache").apply { mkdirs() }
+                val cachedFile = File(cacheDir, "stream_${videoUrl.hashCode()}.mp4")
+                if (cachedFile.exists() && cachedFile.length() > 1024) {
+                    localVideoFile = cachedFile
+                    withContext(Dispatchers.Main) {
+                        startPlaybackWithUri(Uri.fromFile(cachedFile))
+                    }
+                    return@launch
+                }
+
                 withContext(Dispatchers.Main) {
                     startPlaybackWithUri(Uri.parse(videoUrl))
                 }
@@ -219,96 +263,150 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun startPlaybackWithUri(uri: Uri) {
-        binding.videoView.setVideoURI(uri)
-        binding.videoView.setOnPreparedListener { mp ->
-            mediaPlayer = mp
-            binding.pbBuffering.visibility = View.GONE
-            val duration = mp.duration
-            binding.tvTotalDuration.text = formatTime(duration)
-            binding.btnPlayPause.setImageResource(R.drawable.ic_pause_circle)
-            mp.isLooping = true
+        exoPlayer?.release()
 
-            videoWidth = mp.videoWidth
-            videoHeight = mp.videoHeight
-            adjustVideoAspectRatio()
+        // YouTube-style instant start: 100ms initial buffer, 250ms rebuffer
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(2_500, 30_000, 100, 250)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
 
-            binding.videoView.start()
-            startProgressUpdater()
-            resetAutoHide()
+        val bandwidthMeter = DefaultBandwidthMeter.Builder(this).build()
+        val adaptiveFactory = AdaptiveTrackSelection.Factory(
+            2_000, // minDurationForQualityIncreaseMs
+            1_000, // maxDurationForQualityDecreaseMs
+            2_000, // minDurationToRetainAfterDiscardMs
+            0.70f  // bandwidthFraction (conservative on slow networks)
+        )
+        val selector = DefaultTrackSelector(this, adaptiveFactory).apply {
+            parameters = buildUponParameters()
+                .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                .build()
+        }
+        trackSelector = selector
+
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(8_000)
+            .setReadTimeoutMs(15_000)
+
+        val cacheDataSourceFactory = CacheDataSource.Factory()
+            .setCache(getOrCreateCache(this))
+            .setUpstreamDataSourceFactory(httpDataSourceFactory)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+        val player = ExoPlayer.Builder(this)
+            .setTrackSelector(selector)
+            .setBandwidthMeter(bandwidthMeter)
+            .setLoadControl(loadControl)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(cacheDataSourceFactory))
+            .build()
+
+        exoPlayer = player
+        binding.playerView.player = player
+        player.repeatMode = Player.REPEAT_MODE_ONE
+
+        // Background prefetch into disk cache for slow connections
+        if (uri.scheme?.startsWith("http") == true) {
+            prefetchVideoInBackground(uri.toString())
         }
 
-        binding.videoView.setOnErrorListener { _, _, _ ->
-            binding.pbBuffering.visibility = View.GONE
-            Toast.makeText(this, "Unable to play this video stream", Toast.LENGTH_SHORT).show()
-            true
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    Player.STATE_BUFFERING -> {
+                        binding.pbBuffering.visibility = View.VISIBLE
+                    }
+                    Player.STATE_READY -> {
+                        binding.pbBuffering.visibility = View.GONE
+                        val duration = player.duration.coerceAtLeast(0L).toInt()
+                        binding.tvTotalDuration.text = formatTime(duration)
+                        binding.btnPlayPause.setImageResource(R.drawable.ic_pause_circle)
+                        startProgressUpdater()
+                        resetAutoHide()
+                    }
+                    Player.STATE_IDLE, Player.STATE_ENDED -> {
+                        binding.pbBuffering.visibility = View.GONE
+                    }
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                binding.pbBuffering.visibility = View.GONE
+                Toast.makeText(this@VideoPlayerActivity, "Unable to play video: ${error.localizedMessage}", Toast.LENGTH_SHORT).show()
+            }
+        })
+
+        player.setMediaItem(MediaItem.fromUri(uri))
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private fun prefetchVideoInBackground(url: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val cacheDir = File(cacheDir, "video_cache").apply { mkdirs() }
+                val targetFile = File(cacheDir, "stream_${url.hashCode()}.mp4")
+                if (targetFile.exists() && targetFile.length() > 1024) {
+                    localVideoFile = targetFile
+                    return@launch
+                }
+                val client = OkHttpClient.Builder()
+                    .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
+                val req = Request.Builder().url(url).build()
+                client.newCall(req).execute().use { res ->
+                    if (res.isSuccessful) {
+                        res.body?.byteStream()?.use { input ->
+                            FileOutputStream(targetFile).use { output ->
+                                input.copyTo(output, bufferSize = 32 * 1024)
+                            }
+                        }
+                        localVideoFile = targetFile
+                    }
+                }
+            } catch (_: Exception) {}
         }
     }
 
-    private fun adjustVideoAspectRatio() {
-        if (videoWidth <= 0 || videoHeight <= 0) return
-
-        val displayMetrics = resources.displayMetrics
-        val screenWidth = displayMetrics.widthPixels
-        val screenHeight = displayMetrics.heightPixels
-
-        val videoRatio = videoWidth.toDouble() / videoHeight.toDouble()
-        val screenRatio = screenWidth.toDouble() / screenHeight.toDouble()
-
-        val lp = binding.videoView.layoutParams as FrameLayout.LayoutParams
-
-        if (isCropFill) {
-            // Fill / Crop
-            if (videoRatio > screenRatio) {
-                lp.width = (screenHeight * videoRatio).toInt()
-                lp.height = screenHeight
-            } else {
-                lp.width = screenWidth
-                lp.height = (screenWidth / videoRatio).toInt()
-            }
-        } else {
-            // Aspect-Ratio Fit (Letterbox / Pillarbox)
-            if (videoRatio > screenRatio) {
-                lp.width = screenWidth
-                lp.height = (screenWidth / videoRatio).toInt()
-            } else {
-                lp.width = (screenHeight * videoRatio).toInt()
-                lp.height = screenHeight
-            }
-        }
-        lp.gravity = android.view.Gravity.CENTER
-        binding.videoView.layoutParams = lp
-    }
-
+    @OptIn(UnstableApi::class)
     private fun toggleAspectRatio() {
         isCropFill = !isCropFill
-        adjustVideoAspectRatio()
+        binding.playerView.resizeMode = if (isCropFill) {
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        } else {
+            AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
         val mode = if (isCropFill) "Crop to Fill" else "Aspect Fit"
         Toast.makeText(this, mode, Toast.LENGTH_SHORT).show()
     }
 
     private fun togglePlayPause() {
-        if (binding.videoView.isPlaying) {
-            binding.videoView.pause()
+        val player = exoPlayer ?: return
+        if (player.isPlaying) {
+            player.pause()
             binding.btnPlayPause.setImageResource(R.drawable.ic_play_arrow)
             showControls()
             autoHideHandler.removeCallbacks(autoHideRunnable)
         } else {
-            binding.videoView.start()
+            player.play()
             binding.btnPlayPause.setImageResource(R.drawable.ic_pause_circle)
             resetAutoHide()
         }
     }
 
     private fun toggleMute() {
-        val mp = mediaPlayer ?: return
+        val player = exoPlayer ?: return
         isMuted = !isMuted
         if (isMuted) {
-            mp.setVolume(0f, 0f)
+            player.volume = 0f
             binding.btnMuteToggle.setImageResource(R.drawable.ic_volume_off)
             Toast.makeText(this, "Muted", Toast.LENGTH_SHORT).show()
         } else {
-            mp.setVolume(1f, 1f)
+            player.volume = 1f
             binding.btnMuteToggle.setImageResource(R.drawable.ic_volume_up)
             Toast.makeText(this, "Unmuted", Toast.LENGTH_SHORT).show()
         }
@@ -318,13 +416,17 @@ class VideoPlayerActivity : AppCompatActivity() {
         progressRunnable?.let { progressHandler.removeCallbacks(it) }
         progressRunnable = object : Runnable {
             override fun run() {
-                if (!isSeeking && binding.videoView.isPlaying) {
-                    val pos = binding.videoView.currentPosition
-                    val dur = binding.videoView.duration
-                    if (dur > 0) {
-                        val progress = ((pos.toDouble() / dur) * 100).toInt()
-                        binding.sbVideoProgress.progress = progress.coerceIn(0, 100)
-                        binding.tvCurrentTime.text = formatTime(pos)
+                val player = exoPlayer
+                if (!isSeeking && player != null) {
+                    binding.sbVideoProgress.secondaryProgress = player.bufferedPercentage.coerceIn(0, 100)
+                    if (player.isPlaying) {
+                        val pos = player.currentPosition.coerceAtLeast(0L)
+                        val dur = player.duration.coerceAtLeast(0L)
+                        if (dur > 0) {
+                            val progress = ((pos.toDouble() / dur) * 100).toInt()
+                            binding.sbVideoProgress.progress = progress.coerceIn(0, 100)
+                            binding.tvCurrentTime.text = formatTime(pos.toInt())
+                        }
                     }
                 }
                 progressHandler.postDelayed(this, 200)
@@ -439,8 +541,8 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (binding.videoView.isPlaying) {
-            binding.videoView.pause()
+        if (exoPlayer?.isPlaying == true) {
+            exoPlayer?.pause()
             binding.btnPlayPause.setImageResource(R.drawable.ic_play_arrow)
         }
     }
@@ -449,6 +551,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         super.onDestroy()
         autoHideHandler.removeCallbacks(autoHideRunnable)
         progressRunnable?.let { progressHandler.removeCallbacks(it) }
-        binding.videoView.stopPlayback()
+        exoPlayer?.release()
+        exoPlayer = null
     }
 }

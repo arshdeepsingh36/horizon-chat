@@ -14,11 +14,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.chatapp.horizon.R
 import com.chatapp.horizon.databinding.ActivityChatListBinding
 import com.chatapp.horizon.models.ChatMessage
 import com.chatapp.horizon.models.Conversation
 import com.chatapp.horizon.network.ApiClient
 import com.chatapp.horizon.network.MessageDispatchManager
+import com.chatapp.horizon.utils.AppThemeHelper
+import com.chatapp.horizon.utils.GreetingHelper
 import com.chatapp.horizon.utils.HorizonNotificationManager
 import kotlinx.coroutines.*
 
@@ -32,6 +35,9 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
     private var currentUsername: String = "User"
 
     private val cachedConversations = mutableListOf<Conversation>()
+    private val cachedDirectory = mutableListOf<Conversation>()
+    private var activeTab = "chats" // "chats" or "contacts"
+    private var currentFilter = "all"
     private var searchJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,6 +58,14 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
 
     override fun onResume() {
         super.onResume()
+        val theme = AppThemeHelper.getTheme(this)
+        AppThemeHelper.applyWindowBars(window, theme)
+        AppThemeHelper.applyBackground(binding.root, theme)
+        binding.fabNewChat.backgroundTintList = android.content.res.ColorStateList.valueOf(theme.accentBg)
+        binding.fabNewChat.setColorFilter(theme.accentText)
+        binding.tvAppTitle.text = GreetingHelper.getGreeting(currentUsername)
+        binding.tvAppTitle.setTextColor(theme.textPrimary)
+        styleFilterPills(currentFilter)
         HorizonNotificationManager.activeChatPartnerId = null
         MessageDispatchManager.addListener(this)
         loadChats()
@@ -62,8 +76,30 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
         MessageDispatchManager.removeListener(this)
     }
 
+    private fun styleFilterPills(filter: String) {
+        val theme = AppThemeHelper.getTheme(this)
+        val density = resources.displayMetrics.density
+        val pills = listOf(
+            "all" to binding.pillFilterAll,
+            "unread" to binding.pillFilterUnread,
+            "online" to binding.pillFilterOnline
+        )
+        pills.forEach { (key, pill) ->
+            if (key == filter) {
+                pill.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(theme.accentBg)
+                    cornerRadius = 999f
+                }
+                pill.setTextColor(theme.accentText)
+            } else {
+                pill.background = AppThemeHelper.makeCardDrawable(theme, density, 999f)
+                pill.setTextColor(theme.textPrimary)
+            }
+        }
+    }
+
     private fun setupUI() {
-        binding.tvAppTitle.text = "Horizon Chat (@$currentUsername)"
+        binding.tvAppTitle.text = GreetingHelper.getGreeting(currentUsername)
 
         adapter = ChatListAdapter { conversation ->
             val intent = Intent(this, ChatActivity::class.java).apply {
@@ -99,9 +135,127 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
             startActivity(Intent(this, ProfileActivity::class.java))
         }
 
-        binding.fabNewChat.setOnClickListener {
-            binding.etSearchUsers.requestFocus()
+        fun applyFilter(filter: String) {
+            currentFilter = filter
+            styleFilterPills(filter)
+
+            val filtered = when (filter) {
+                "unread" -> cachedConversations.filter { it.unreadCount > 0 }
+                "online" -> cachedConversations.filter { it.online }
+                else -> cachedConversations
+            }
+            adapter.setChats(filtered)
+            binding.tvEmptySearch.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
         }
+
+        binding.fabNewChat.setOnClickListener {
+            showNewChatSheet()
+        }
+
+        binding.pillFilterAll.setOnClickListener { applyFilter("all") }
+        binding.pillFilterUnread.setOnClickListener { applyFilter("unread") }
+        binding.pillFilterOnline.setOnClickListener { applyFilter("online") }
+    }
+
+    private fun openChatWith(conversation: Conversation) {
+        val intent = Intent(this, ChatActivity::class.java).apply {
+            putExtra("CURRENT_USER_ID", currentUserId)
+            putExtra("TARGET_USER_ID", conversation.partnerId)
+            putExtra("TARGET_USERNAME", conversation.partnerUsername)
+            putExtra("TARGET_DISPLAY_NAME", conversation.partnerDisplayName ?: conversation.partnerUsername)
+            putExtra("TARGET_AVATAR_URL", conversation.partnerAvatarUrl)
+            putExtra("AUTH_TOKEN", authToken)
+        }
+        startActivity(intent)
+    }
+
+    private fun loadContactsDirectory() {
+        if (authToken.isEmpty()) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val res = ApiClient.apiService.searchUsers("Bearer $authToken", "")
+                if (res.isSuccessful && res.body() != null) {
+                    val mapped = res.body()!!.map { u ->
+                        Conversation(
+                            partnerId = u.id,
+                            partnerUsername = u.username,
+                            partnerDisplayName = u.displayName ?: u.username,
+                            partnerAvatarUrl = u.avatarUrl,
+                            partnerBioStatus = u.bioStatus,
+                            lastMessage = null,
+                            unreadCount = 0,
+                            online = u.online
+                        )
+                    }
+                    cachedDirectory.clear()
+                    cachedDirectory.addAll(mapped)
+                    withContext(Dispatchers.Main) {
+                        if (activeTab == "contacts") {
+                            adapter.setChats(mapped)
+                            binding.tvEmptySearch.visibility = if (mapped.isEmpty()) View.VISIBLE else View.GONE
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    private fun showNewChatSheet() {
+        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val sheetBinding = com.chatapp.horizon.databinding.DialogNewChatBinding.inflate(layoutInflater)
+        sheet.setContentView(sheetBinding.root)
+
+        val sheetAdapter = ChatListAdapter { conv ->
+            sheet.dismiss()
+            openChatWith(conv)
+        }
+        sheetBinding.rvNewChatContacts.layoutManager = LinearLayoutManager(this)
+        sheetBinding.rvNewChatContacts.adapter = sheetAdapter
+
+        fun fetchForSheet(q: String) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    val res = ApiClient.apiService.searchUsers("Bearer $authToken", q)
+                    if (res.isSuccessful && res.body() != null) {
+                        val list = res.body()!!.map { u ->
+                            Conversation(
+                                partnerId = u.id,
+                                partnerUsername = u.username,
+                                partnerDisplayName = u.displayName ?: u.username,
+                                partnerAvatarUrl = u.avatarUrl,
+                                partnerBioStatus = u.bioStatus,
+                                lastMessage = null,
+                                unreadCount = 0,
+                                online = u.online
+                            )
+                        }
+                        withContext(Dispatchers.Main) {
+                            sheetAdapter.setChats(list)
+                            sheetBinding.btnNewChatNext.setOnClickListener {
+                                if (list.isNotEmpty()) {
+                                    sheet.dismiss()
+                                    openChatWith(list[0])
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        sheetBinding.btnCloseNewChat.setOnClickListener { sheet.dismiss() }
+        sheetBinding.etNewChatSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                fetchForSheet(s?.toString()?.trim() ?: "")
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        fetchForSheet("")
+        sheet.show()
     }
 
     private fun setupSearch() {

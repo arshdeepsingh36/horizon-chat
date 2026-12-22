@@ -5,10 +5,13 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
 import com.chatapp.horizon.databinding.ActivityLoginBinding
 import com.chatapp.horizon.models.AuthRequest
 import com.chatapp.horizon.network.ApiClient
+import com.chatapp.horizon.utils.AppThemeHelper
+import com.chatapp.horizon.utils.GreetingHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -19,18 +22,30 @@ class AuthActivity : AppCompatActivity() {
     private var isRegisterMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppThemeHelper.syncNightMode(this)
+        val prefs = getSharedPreferences("horizon_prefs", Context.MODE_PRIVATE)
         super.onCreate(savedInstanceState)
         binding = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        val theme = AppThemeHelper.getTheme(this)
+        AppThemeHelper.applyWindowBars(window, theme)
+        AppThemeHelper.applyBackground(binding.root, theme)
+        binding.tvLoginGreeting.text = GreetingHelper.getGreeting(null)
+
         // Check if already authenticated
-        val prefs = getSharedPreferences("horizon_prefs", Context.MODE_PRIVATE)
         val savedToken = prefs.getString("token", null)
         val savedUserId = prefs.getInt("user_id", -1)
         val savedUsername = prefs.getString("username", null)
 
         if (savedToken != null && savedUserId != -1 && savedUsername != null) {
-            goToChatList(savedToken, savedUserId, savedUsername)
+            binding.authContainer.visibility = android.view.View.GONE
+            binding.btnCreateAccount.visibility = android.view.View.GONE
+            binding.root.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    goToChatList(savedToken, savedUserId, savedUsername)
+                }
+            }, 900L)
             return
         }
 

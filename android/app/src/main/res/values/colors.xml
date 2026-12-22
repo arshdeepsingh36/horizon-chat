@@ -1,22 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Horizon Chat: Muted High-Contrast Theme Tokens -->
-    <color name="bg_base">#121214</color>
-    <color name="background_dark">#121214</color>
-    <color name="surface">#1E1F24</color>
-    <color name="surface_elevated">#2A2B32</color>
-    <color name="bubble_sent">#263352</color>
-    <color name="bubble_received">#2A2B32</color>
-    <color name="primary_coral">#4E75F8</color>
-    <color name="primary_coral_dark">#3B5CCC</color>
-    <color name="accent_amber">#4E75F8</color>
-    <color name="accent_glow">#4E75F8</color>
-    <color name="text_primary">#F4F4F6</color>
-    <color name="text_secondary">#A0A3BD</color>
-    <color name="text_muted">#A0A3BD</color>
-    <color name="ticks_sent">#A0A3BD</color>
-    <color name="ticks_read">#4E75F8</color>
-    <color name="overlay_blur">#D9121214</color>
-    <color name="online_green">#10B981</color>
-    <color name="error_red">#D9534F</color>
+    <!-- Mate UI Light Theme Tokens -->
+    <color name="bg_base">#FFFFFF</color>
+    <color name="background_dark">#FFFFFF</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_elevated">#F5F5F6</color>
+    <color name="border_hairline">#EAEAEB</color>
+    <color name="bubble_sent">#111111</color>
+    <color name="bubble_received">#FDE8EF</color>
+    <color name="primary_coral">#111111</color>
+    <color name="primary_coral_dark">#000000</color>
+    <color name="accent_amber">#111111</color>
+    <color name="accent_glow">#111111</color>
+    <color name="text_primary">#111111</color>
+    <color name="text_secondary">#71717A</color>
+    <color name="text_muted">#71717A</color>
+    <color name="ticks_sent">#71717A</color>
+    <color name="ticks_read">#111111</color>
+    <color name="overlay_blur">#E6FFFFFF</color>
+    <color name="online_green">#4ADE80</color>
+    <color name="error_red">#DC2626</color>
+
+    <color name="pill_active_bg">#111111</color>
+    <color name="pill_active_text">#FFFFFF</color>
+
+    <!-- Subtle Gradients (Light) -->
+    <color name="grad_canvas_start">#FFFFFF</color>
+    <color name="grad_canvas_end">#F6F7FB</color>
+    <color name="grad_bubble_sent_start">#1E222D</color>
+    <color name="grad_bubble_sent_end">#111111</color>
+
+    <!-- Pastel Semantics -->
+    <color name="pastel_pink">#FDF2F8</color>
+    <color name="pastel_pink_badge">#F9A8D4</color>
+    <color name="pastel_mint">#E6F7E9</color>
+    <color name="pastel_mint_badge">#86EFAC</color>
+    <color name="pastel_yellow">#FEFCE8</color>
+    <color name="pastel_yellow_badge">#FDE047</color>
 </resources>

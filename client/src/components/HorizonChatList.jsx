@@ -1,22 +1,39 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
-  Search,
-  MoreVertical,
-  MessageSquarePlus,
+  MagnifyingGlass as Search,
+  DotsThreeVertical as MoreVertical,
+  ChatCircle as ChatIcon,
+  Users,
+  GearSix,
+  Plus,
+  Bell,
+  Equals,
+  SlidersHorizontal,
+  ArrowLeft,
+  CaretRight,
+  Phone,
+  Megaphone,
+  LockKey,
+  Sun,
+  HardDrives,
+  Question,
   Check,
-  CheckCheck,
-  LogOut,
+  Checks as CheckCheck,
+  SignOut as LogOut,
   X,
   User,
-  Loader2,
+  CircleNotch as Loader2,
   Image as ImageIcon,
   Camera,
-  Upload,
-  Settings,
-  Edit3,
   Shield
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 import { uploadToR2 } from '../utils/r2Upload';
+
+const PASTEL_ROWS = [
+  { bg: '#FDF2F8', badge: '#F9A8D4', dot: '#F472B6' },
+  { bg: '#F0FDF4', badge: '#86EFAC', dot: '#4ADE80' },
+  { bg: '#FEFCE8', badge: '#FDE047', dot: '#FACC15' }
+];
 
 export default function HorizonChatList({
   user,
@@ -28,13 +45,21 @@ export default function HorizonChatList({
   onUpdateUser,
   onOpenAdmin
 }) {
-  const [showSearch, setShowSearch] = useState(false);
+  const [activeTab, setActiveTab] = useState('chats'); // 'chats' | 'contacts' | 'settings'
+  const [chatFilter, setChatFilter] = useState('all'); // 'all' | 'unread' | 'pinned'
+  const [contactFilter, setContactFilter] = useState('all'); // 'all' | 'online' | 'favorites'
   const [searchQuery, setSearchQuery] = useState('');
   const [showMenu, setShowMenu] = useState(false);
   const [showNewChatModal, setShowNewChatModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+
+  // Directory & New Chat state
   const [searchUsername, setSearchUsername] = useState('');
   const [lookupResult, setLookupResult] = useState([]);
+  const [directoryUsers, setDirectoryUsers] = useState([]);
+  const [loadingDirectory, setLoadingDirectory] = useState(false);
+  const [selectedContactIds, setSelectedContactIds] = useState([]);
   const [lookupError, setLookupError] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
 
@@ -53,6 +78,33 @@ export default function HorizonChatList({
     }
   };
 
+  // Load directory contacts when opening Contacts tab or New Chat modal
+  const fetchDirectoryUsers = useCallback(async (q = '') => {
+    if (!token) return;
+    setLoadingDirectory(true);
+    try {
+      const res = await fetch(`${apiBaseUrl}/api/users/search?q=${encodeURIComponent(q)}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          setDirectoryUsers(data);
+        }
+      }
+    } catch (err) {
+      console.warn('[DIRECTORY FETCH ERROR]', err);
+    } finally {
+      setLoadingDirectory(false);
+    }
+  }, [apiBaseUrl, token]);
+
+  useEffect(() => {
+    if (activeTab === 'contacts' || showNewChatModal) {
+      fetchDirectoryUsers(activeTab === 'contacts' ? searchQuery.trim() : '');
+    }
+  }, [activeTab, showNewChatModal, fetchDirectoryUsers]);
+
   const handleAvatarFileSelect = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -66,7 +118,6 @@ export default function HorizonChatList({
     setAvatarError('');
 
     try {
-      // 1. Direct binary PUT upload to Cloudflare R2 (verifying HTTP 200)
       const { publicUrl } = await uploadToR2({
         file,
         uploadType: 'pfp',
@@ -79,7 +130,6 @@ export default function HorizonChatList({
         throw new Error('Upload completed but failed to obtain public URL.');
       }
 
-      // 2. ONLY IF the PUT succeeds, call backend user profile update endpoint
       const res = await fetch(`${apiBaseUrl}/api/users/profile`, {
         method: 'PUT',
         headers: {
@@ -152,10 +202,26 @@ export default function HorizonChatList({
 
   // Filter existing chats locally
   const filteredChats = chats.filter((c) => {
-    const partner = (c.partnerUsername || '').toLowerCase();
+    const partner = (c.partnerDisplayName || c.partnerUsername || '').toLowerCase();
     const text = (c.lastMessage?.text || '').toLowerCase();
     const q = searchQuery.toLowerCase().trim();
-    return partner.includes(q) || text.includes(q);
+    const matchesQuery = partner.includes(q) || text.includes(q);
+    if (!matchesQuery) return false;
+    if (chatFilter === 'unread') return (c.unreadCount || 0) > 0;
+    if (chatFilter === 'pinned') return Boolean(c.online);
+    return true;
+  });
+
+  // Filter directory contacts locally
+  const filteredContacts = directoryUsers.filter((u) => {
+    const q = searchQuery.toLowerCase().trim();
+    const matchesQuery =
+      !q ||
+      (u.username || '').toLowerCase().includes(q) ||
+      (u.displayName || u.display_name || '').toLowerCase().includes(q);
+    if (!matchesQuery) return false;
+    if (contactFilter === 'online') return Boolean(u.online);
+    return true;
   });
 
   const handleLookupUser = async (e) => {
@@ -192,7 +258,7 @@ export default function HorizonChatList({
       });
       const data = await res.json();
       if (!res.ok) {
-        setLookupError(data.error || 'User not found in Horizon directory.');
+        setLookupError(data.error || 'User not found in directory.');
         return;
       }
       setLookupResult([data]);
@@ -208,567 +274,942 @@ export default function HorizonChatList({
     setShowNewChatModal(false);
     setSearchUsername('');
     setLookupResult([]);
+    setSelectedContactIds([]);
     setLookupError('');
-    onSelectChat(partner);
+    onSelectChat({
+      id: partner.id,
+      username: partner.username,
+      displayName: partner.displayName || partner.display_name || partner.username,
+      avatarUrl: partner.avatarUrl || partner.avatar_url || null,
+      bioStatus: partner.bioStatus || partner.bio_status || '',
+      online: partner.online || false
+    });
   };
 
-  const formatChatTime = (ts) => {
+  const formatTime = (ts) => {
     if (!ts) return '';
-    const date = new Date(ts);
-    const now = new Date();
-    const isToday = date.toDateString() === now.toDateString();
-    if (isToday) {
-      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    }
-    return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
   };
+
+  const toggleContactSelection = (id) => {
+    setSelectedContactIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleNextNewChat = () => {
+    const pool = lookupResult.length > 0 ? lookupResult : directoryUsers;
+    const first = pool.find((u) => selectedContactIds.includes(u.id)) || pool[0];
+    if (first) {
+      handleStartChatWith(first);
+    }
+  };
+
+  const suggestedList = (
+    lookupResult.length > 0
+      ? lookupResult
+      : directoryUsers.filter((u) => {
+          const q = searchUsername.trim().toLowerCase().replace(/^@/, '');
+          if (!q) return true;
+          return (
+            (u.username || '').toLowerCase().includes(q) ||
+            (u.displayName || u.display_name || '').toLowerCase().includes(q)
+          );
+        })
+  );
 
   return (
     <div className="horizon-chat-list-view">
-      {/* Top App Bar (Dusk Navy #162238) */}
-      <div className="horizon-toolbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div
-            onClick={() => setShowProfileModal(true)}
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--color-surface)',
-              border: '1.5px solid var(--color-accent-amber)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              overflow: 'hidden',
-              flexShrink: 0
-            }}
-            title="Open Profile Settings"
-          >
-            {user.avatarUrl && !failedAvatars[user.avatarUrl] ? (
-              <img
-                src={user.avatarUrl}
-                alt={user.username}
-                className="horizon-avatar-img"
-                onError={() => handleAvatarError(user.avatarUrl)}
-              />
-            ) : (
-              <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--color-text-primary)' }}>
-                {(user.displayName || user.username || 'U').slice(0, 2).toUpperCase()}
-              </span>
-            )}
-          </div>
-          <span className="horizon-toolbar-title">Horizon Chat</span>
-          <span
-            onClick={() => setShowProfileModal(true)}
-            style={{
-              fontSize: '11px',
-              padding: '2px 8px',
-              backgroundColor: 'rgba(245, 158, 11, 0.15)',
-              color: 'var(--color-accent-amber)',
-              borderRadius: '12px',
-              fontWeight: 600,
-              cursor: 'pointer'
-            }}
-            title="Edit Profile"
-          >
-            @{user.username}
-          </span>
-        </div>
-
-        <div className="horizon-toolbar-actions">
-          {(user.isAdmin || user.is_admin) && onOpenAdmin && (
+      {/* ======================================================== */}
+      {/* TAB 1: CHATS                                             */}
+      {/* ======================================================== */}
+      {activeTab === 'chats' && (
+        <>
+          <div className="horizon-toolbar">
             <button
-              className="horizon-dock-clip"
-              onClick={onOpenAdmin}
-              title="Super User Admin Dashboard"
-              id="btnAdminDashboard"
-              style={{ color: '#F59E0B' }}
-            >
-              <Shield size={19} />
-            </button>
-          )}
-
-          <button
-            className="horizon-dock-clip"
-            onClick={() => setShowSearch(!showSearch)}
-            title="Search conversations"
-            id="btnSearchConversations"
-          >
-            <Search size={19} />
-          </button>
-
-          <div style={{ position: 'relative' }}>
-            <button
-              className="horizon-dock-clip"
+              className="mate-icon-btn"
               onClick={() => setShowMenu(!showMenu)}
               title="Menu"
+              aria-label="Open menu"
               id="btnMenu"
             >
-              <MoreVertical size={19} />
+              <Equals size={18} />
             </button>
 
-            {showMenu && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '32px',
-                  right: 0,
-                  backgroundColor: 'var(--color-surface-elevated)',
-                  border: '1px solid rgba(245, 158, 11, 0.25)',
-                  borderRadius: '12px',
-                  padding: '8px 0',
-                  width: '180px',
-                  boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
-                  zIndex: 100
-                }}
+            <span className="horizon-toolbar-title">Chats</span>
+
+            <div className="horizon-toolbar-actions">
+              {(user.isAdmin || user.is_admin) && onOpenAdmin && (
+                <button
+                  className="mate-icon-btn"
+                  onClick={onOpenAdmin}
+                  title="Admin Dashboard"
+                  aria-label="Admin Dashboard"
+                  id="btnAdminDashboard"
+                >
+                  <Shield size={18} />
+                </button>
+              )}
+              <button
+                className="mate-icon-btn"
+                onClick={() => setShowMenu(!showMenu)}
+                title="Notifications & Options"
+                aria-label="Notifications and options"
               >
-                <div
-                  style={{
-                    padding: '8px 16px',
-                    fontSize: '12px',
-                    color: 'var(--color-text-muted)',
-                    borderBottom: '1px solid rgba(255,255,255,0.06)'
-                  }}
-                >
-                  Signed in as<br />
-                  <strong style={{ color: 'var(--color-text-primary)' }}>@{user.username}</strong>
-                  {(user.isAdmin || user.is_admin) && (
-                    <span style={{ display: 'inline-block', marginLeft: '6px', fontSize: '10px', padding: '1px 5px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.2)', color: '#F59E0B', fontWeight: 700 }}>ADMIN</span>
-                  )}
-                </div>
-
-                {(user.isAdmin || user.is_admin) && onOpenAdmin && (
-                  <button
-                    onClick={() => {
-                      setShowMenu(false);
-                      onOpenAdmin();
-                    }}
+                <Bell size={18} />
+                {chats.some((c) => (c.unreadCount || 0) > 0) && (
+                  <span
                     style={{
-                      width: '100%',
-                      padding: '10px 16px',
-                      textAlign: 'left',
-                      background: 'none',
-                      border: 'none',
-                      color: '#F59E0B',
-                      fontSize: '13px',
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '10px',
-                      cursor: 'pointer'
+                      position: 'absolute',
+                      top: '9px',
+                      right: '9px',
+                      width: '7px',
+                      height: '7px',
+                      borderRadius: '50%',
+                      backgroundColor: '#EF4444'
                     }}
-                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-surface)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                  >
-                    <Shield size={15} color="#F59E0B" />
-                    <span>Admin Dashboard</span>
-                  </button>
+                  />
                 )}
-
-                <button
-                  onClick={() => {
-                    setShowMenu(false);
-                    setShowProfileModal(true);
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '10px 16px',
-                    textAlign: 'left',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--color-text-primary)',
-                    fontSize: '13px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    cursor: 'pointer'
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-surface)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                >
-                  <User size={15} color="var(--color-accent-amber)" />
-                  <span>Profile & Avatar</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setShowMenu(false);
-                    setShowNewChatModal(true);
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '10px 16px',
-                    textAlign: 'left',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--color-text-primary)',
-                    fontSize: '13px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    cursor: 'pointer'
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-surface)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                >
-                  <MessageSquarePlus size={15} color="var(--color-accent-amber)" />
-                  <span>New Conversation</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setShowMenu(false);
-                    onLogout();
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '10px 16px',
-                    textAlign: 'left',
-                    background: 'none',
-                    border: 'none',
-                    color: '#EF4444',
-                    fontSize: '13px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    cursor: 'pointer'
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-surface)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                >
-                  <LogOut size={15} />
-                  <span>Sign Out</span>
-                </button>
-              </div>
-            )}
+              </button>
+            </div>
           </div>
-        </div>
-      </div>
 
-      {/* Inline Search Bar */}
-      {showSearch && (
-        <div
-          style={{
-            padding: '8px 16px',
-            backgroundColor: 'var(--color-surface)',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.04)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px'
-          }}
-        >
-          <Search size={16} color="var(--color-text-muted)" />
-          <input
-            type="text"
-            placeholder="Search chats by name or message..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{
-              flex: 1,
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--color-text-primary)',
-              fontSize: '13px',
-              outline: 'none'
-            }}
-            autoFocus
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              style={{ background: 'none', border: 'none', color: 'var(--color-text-muted)', cursor: 'pointer' }}
-            >
-              <X size={15} />
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Conversations Recycler Canvas */}
-      <div className="horizon-chat-recycler" id="recyclerChats">
-        {filteredChats.length === 0 ? (
-          <div
-            style={{
-              flex: 1,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '32px 24px',
-              textAlign: 'center',
-              color: 'var(--color-text-muted)'
-            }}
-          >
+          {/* Overflow Menu Dropdown */}
+          {showMenu && (
             <div
               style={{
-                width: '64px',
-                height: '64px',
-                borderRadius: '50%',
-                backgroundColor: 'var(--color-surface)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: '16px',
-                color: 'var(--color-accent-amber)',
-                border: '1px solid rgba(245, 158, 11, 0.2)'
+                position: 'absolute',
+                top: '62px',
+                left: '16px',
+                backgroundColor: '#FFFFFF',
+                border: '1px solid var(--color-border)',
+                borderRadius: '16px',
+                padding: '6px 0',
+                width: '200px',
+                boxShadow: '0 12px 32px rgba(17, 17, 17, 0.12)',
+                zIndex: 100
               }}
             >
-              <MessageSquarePlus size={28} />
-            </div>
-            <h3 style={{ color: 'var(--color-text-primary)', fontSize: '17px', marginBottom: '6px' }}>
-              No Conversations Yet
-            </h3>
-            <p style={{ fontSize: '13px', lineHeight: '1.5', maxWidth: '280px' }}>
-              Tap the amber button below to search the directory and start a real-time cloud chat.
-            </p>
-          </div>
-        ) : (
-          filteredChats.map((chat) => {
-            const partnerName = chat.partnerUsername;
-            const lastMsg = chat.lastMessage;
-            const senderId = Number(lastMsg?.senderId ?? lastMsg?.sender_id);
-            const isSentByMe = senderId === Number(user.id);
-            const isOnline = chat.online;
-            const messageText = lastMsg?.text ?? lastMsg?.message_text ?? lastMsg?.messageText ?? '';
-            const isImage = (lastMsg?.attachmentType || lastMsg?.attachment_type) === 'IMAGE';
-            const msgTime = lastMsg?.createdAt || lastMsg?.created_at;
-
-            return (
-              <div
-                key={chat.partnerId || partnerName}
-                className="horizon-chat-cell"
-                onClick={() => onSelectChat({ id: chat.partnerId, username: partnerName, online: isOnline })}
+              <div style={{ padding: '10px 14px', fontSize: '12px', color: 'var(--color-text-muted)', borderBottom: '1px solid var(--color-border)' }}>
+                Signed in as <strong style={{ color: '#111111' }}>@{user.username}</strong>
+              </div>
+              {(user.isAdmin || user.is_admin) && onOpenAdmin && (
+                <button
+                  onClick={() => {
+                    setShowMenu(false);
+                    onOpenAdmin();
+                  }}
+                  style={{ width: '100%', padding: '10px 14px', background: 'none', border: 'none', color: '#111111', textAlign: 'left', fontSize: '13px', fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px' }}
+                >
+                  <Shield size={16} />
+                  <span>Admin Dashboard</span>
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  setShowMenu(false);
+                  setShowProfileModal(true);
+                }}
+                style={{ width: '100%', padding: '10px 14px', background: 'none', border: 'none', color: '#111111', textAlign: 'left', fontSize: '13px', fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px' }}
               >
-                {/* 48x48 Circular Avatar with Online Amber Dot */}
-                <div className={`horizon-cell-avatar ${isOnline ? 'online' : ''}`}>
-                  {chat.partnerAvatarUrl && !failedAvatars[chat.partnerAvatarUrl] ? (
-                    <img
-                      src={chat.partnerAvatarUrl}
-                      alt={partnerName}
-                      className="horizon-avatar-img"
-                      onError={() => handleAvatarError(chat.partnerAvatarUrl)}
-                    />
-                  ) : (
-                    (partnerName || 'U').slice(0, 2).toUpperCase()
-                  )}
+                <User size={16} />
+                <span>Edit Profile</span>
+              </button>
+              <button
+                onClick={() => {
+                  setShowMenu(false);
+                  setShowNewChatModal(true);
+                }}
+                style={{ width: '100%', padding: '10px 14px', background: 'none', border: 'none', color: '#111111', textAlign: 'left', fontSize: '13px', fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px' }}
+              >
+                <MessageSquarePlus size={16} />
+                <span>New Chat</span>
+              </button>
+              <button
+                onClick={() => {
+                  setShowMenu(false);
+                  onLogout();
+                }}
+                style={{ width: '100%', padding: '10px 14px', background: 'none', border: 'none', color: 'var(--color-destructive)', textAlign: 'left', fontSize: '13px', fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px', borderTop: '1px solid var(--color-border)' }}
+              >
+                <LogOut size={16} />
+                <span>Log Out</span>
+              </button>
+            </div>
+          )}
+
+          {/* Pill Search Bar */}
+          <div className="mate-search-pill">
+            <Search size={18} color="var(--color-text-muted)" />
+            <input
+              type="text"
+              placeholder="Search..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                style={{ background: 'none', border: 'none', color: 'var(--color-text-muted)', cursor: 'pointer', display: 'flex' }}
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+
+          {/* Horizontal Filter Pills */}
+          <div className="mate-filter-row">
+            <div className="mate-filter-pills">
+              <button
+                type="button"
+                className={`mate-pill ${chatFilter === 'all' ? 'active' : ''}`}
+                onClick={() => setChatFilter('all')}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                className={`mate-pill ${chatFilter === 'unread' ? 'active' : ''}`}
+                onClick={() => setChatFilter('unread')}
+              >
+                Unread
+              </button>
+              <button
+                type="button"
+                className={`mate-pill ${chatFilter === 'pinned' ? 'active' : ''}`}
+                onClick={() => setChatFilter('pinned')}
+              >
+                Online
+              </button>
+            </div>
+            <button
+              type="button"
+              className="mate-icon-btn"
+              style={{ width: '36px', height: '36px', borderRadius: '10px' }}
+              onClick={() => setChatFilter(chatFilter === 'all' ? 'unread' : 'all')}
+              title="Toggle filter"
+              aria-label="Toggle filter"
+            >
+              <SlidersHorizontal size={16} />
+            </button>
+          </div>
+
+          {/* Chats List */}
+          <div className="horizon-chat-recycler">
+            {filteredChats.length === 0 ? (
+              <div style={{ padding: '48px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
+                <div style={{ width: '56px', height: '56px', borderRadius: '18px', backgroundColor: 'var(--color-surface-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#111111' }}>
+                  <ChatIcon size={26} />
                 </div>
-
-                {/* Content */}
-                <div className="horizon-cell-content">
-                  <div className="horizon-cell-top">
-                    <span className="horizon-cell-username">@{partnerName}</span>
-                    <span className="horizon-cell-time">
-                      {formatChatTime(msgTime)}
-                    </span>
-                  </div>
-
-                  <div className="horizon-cell-bottom">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
-                      {isSentByMe && lastMsg && (
-                        <span className={`horizon-tick ${lastMsg.status === 'READ' ? 'read' : 'sent'}`}>
-                          {lastMsg.status === 'SENT' ? (
-                            <Check size={14} />
-                          ) : (
-                            <CheckCheck size={14} />
-                          )}
-                        </span>
-                      )}
-
-                      <span className="horizon-cell-snippet">
-                        {isImage ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                            <ImageIcon size={12} color="var(--color-accent-amber)" />
-                            Photo
-                          </span>
-                        ) : (
-                          messageText || 'No messages yet'
-                        )}
-                      </span>
-                    </div>
-
-                    {chat.unreadCount > 0 && (
-                      <span
-                        style={{
-                          backgroundColor: 'var(--color-accent-amber)',
-                          color: '#0E1626',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          minWidth: '18px',
-                          height: '18px',
-                          borderRadius: '999px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          padding: '0 6px',
-                          flexShrink: 0
-                        }}
-                      >
-                        {chat.unreadCount}
-                      </span>
-                    )}
-                  </div>
+                <div style={{ fontSize: '15px', fontWeight: 600, color: '#111111' }}>
+                  {searchQuery ? 'No matching chats' : 'No conversations yet'}
+                </div>
+                <div style={{ fontSize: '13px', color: 'var(--color-text-muted)', maxWidth: '240px', lineHeight: 1.4 }}>
+                  Tap the + button below to find someone and start chatting.
                 </div>
               </div>
-            );
-          })
-        )}
+            ) : (
+              filteredChats.map((chat, idx) => {
+                const isUnread = (chat.unreadCount || 0) > 0;
+                const pastel = PASTEL_ROWS[idx % PASTEL_ROWS.length];
+                const lastText = chat.lastMessage?.text || (chat.lastMessage?.attachmentType && chat.lastMessage.attachmentType !== 'NONE' ? chat.lastMessage.attachmentType : 'Start a conversation');
+                const isOutgoing = chat.lastMessage && Number(chat.lastMessage.senderId) === Number(user.id);
+                const avatarSrc = chat.partnerAvatarUrl || chat.partner_avatar_url;
+
+                return (
+                  <div
+                    key={chat.partnerId}
+                    className="horizon-chat-cell"
+                    style={{
+                      backgroundColor: isUnread ? pastel.bg : undefined
+                    }}
+                    onClick={() =>
+                      onSelectChat({
+                        id: chat.partnerId,
+                        username: chat.partnerUsername,
+                        displayName: chat.partnerDisplayName || chat.partnerUsername,
+                        avatarUrl: avatarSrc || null,
+                        bioStatus: chat.partnerBioStatus || '',
+                        online: chat.online || false
+                      })
+                    }
+                  >
+                    <div className={`horizon-cell-avatar ${chat.online ? 'online' : ''}`}>
+                      {avatarSrc && !failedAvatars[avatarSrc] ? (
+                        <img
+                          src={avatarSrc}
+                          alt={chat.partnerUsername}
+                          className="horizon-avatar-img"
+                          onError={() => handleAvatarError(avatarSrc)}
+                        />
+                      ) : (
+                        (chat.partnerUsername || 'U').slice(0, 2).toUpperCase()
+                      )}
+                    </div>
+
+                    <div className="horizon-cell-content">
+                      <div className="horizon-cell-top">
+                        <span className="horizon-cell-username">
+                          {chat.partnerDisplayName || chat.partnerUsername}
+                        </span>
+                        <span className="horizon-cell-time">
+                          {formatTime(chat.lastMessage?.createdAt)}
+                        </span>
+                      </div>
+
+                      <div className="horizon-cell-bottom">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, flex: 1 }}>
+                          {chat.lastMessage?.attachmentType === 'IMAGE' && (
+                            <ImageIcon size={13} color="var(--color-text-muted)" />
+                          )}
+                          <span className="horizon-cell-snippet" style={{ color: isUnread ? '#111111' : 'var(--color-text-muted)', fontWeight: isUnread ? 500 : 400 }}>
+                            {lastText}
+                          </span>
+                        </div>
+
+                        {isUnread ? (
+                          <span
+                            style={{
+                              minWidth: '20px',
+                              height: '20px',
+                              padding: '0 6px',
+                              borderRadius: '999px',
+                              backgroundColor: pastel.badge,
+                              color: '#111111',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0
+                            }}
+                          >
+                            {chat.unreadCount}
+                          </span>
+                        ) : (
+                          isOutgoing && (
+                            <span style={{ color: chat.lastMessage?.status === 'READ' ? '#111111' : 'var(--color-text-muted)', display: 'inline-flex' }}>
+                              {chat.lastMessage?.status === 'SENT' ? <Check size={15} /> : <CheckCheck size={15} />}
+                            </span>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </>
+      )}
+
+      {/* ======================================================== */}
+      {/* TAB 2: CONTACTS DIRECTORY                                */}
+      {/* ======================================================== */}
+      {activeTab === 'contacts' && (
+        <>
+          <div className="horizon-toolbar">
+            <button
+              className="mate-icon-btn"
+              onClick={() => setActiveTab('chats')}
+              title="Back to Chats"
+              aria-label="Back to Chats"
+            >
+              <Equals size={18} />
+            </button>
+
+            <span className="horizon-toolbar-title">Contacts</span>
+
+            <button
+              className="mate-icon-btn"
+              onClick={() => setShowNewChatModal(true)}
+              title="Add Contact / New Chat"
+              aria-label="New Chat"
+            >
+              <Plus size={18} />
+            </button>
+          </div>
+
+          <div className="mate-search-pill">
+            <Search size={18} color="var(--color-text-muted)" />
+            <input
+              type="text"
+              placeholder="Search contacts..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                fetchDirectoryUsers(e.target.value.trim());
+              }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  fetchDirectoryUsers('');
+                }}
+                aria-label="Clear search"
+                style={{ background: 'none', border: 'none', color: 'var(--color-text-muted)', cursor: 'pointer', display: 'flex' }}
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+
+          <div className="mate-filter-row">
+            <div className="mate-filter-pills">
+              <button
+                type="button"
+                className={`mate-pill ${contactFilter === 'all' ? 'active' : ''}`}
+                onClick={() => setContactFilter('all')}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                className={`mate-pill ${contactFilter === 'online' ? 'active' : ''}`}
+                onClick={() => setContactFilter('online')}
+              >
+                <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: 'var(--color-online-dot)' }} />
+                Online
+              </button>
+              <button
+                type="button"
+                className={`mate-pill ${contactFilter === 'favorites' ? 'active' : ''}`}
+                onClick={() => setContactFilter('favorites')}
+              >
+                Favorites
+              </button>
+            </div>
+            <button
+              type="button"
+              className="mate-icon-btn"
+              style={{ width: '36px', height: '36px', borderRadius: '10px' }}
+              onClick={() => fetchDirectoryUsers(searchQuery.trim())}
+              title="Refresh directory"
+              aria-label="Refresh directory"
+            >
+              <SlidersHorizontal size={16} />
+            </button>
+          </div>
+
+          <div className="horizon-chat-recycler">
+            {loadingDirectory ? (
+              <div style={{ padding: '40px', display: 'flex', justifyContent: 'center', color: 'var(--color-text-muted)' }}>
+                <Loader2 size={22} style={{ animation: 'spin 1s linear infinite' }} />
+              </div>
+            ) : filteredContacts.length === 0 ? (
+              <div style={{ padding: '40px 24px', textAlign: 'center', color: 'var(--color-text-muted)', fontSize: '14px' }}>
+                No contacts found.
+              </div>
+            ) : (
+              filteredContacts.map((contact) => {
+                const avatarSrc = contact.avatarUrl || contact.avatar_url;
+                return (
+                  <div key={contact.id} className="horizon-chat-cell" onClick={() => handleStartChatWith(contact)}>
+                    <div className={`horizon-cell-avatar ${contact.online ? 'online' : ''}`}>
+                      {avatarSrc && !failedAvatars[avatarSrc] ? (
+                        <img
+                          src={avatarSrc}
+                          alt={contact.username}
+                          className="horizon-avatar-img"
+                          onError={() => handleAvatarError(avatarSrc)}
+                        />
+                      ) : (
+                        (contact.username || 'U').slice(0, 2).toUpperCase()
+                      )}
+                    </div>
+
+                    <div className="horizon-cell-content">
+                      <span className="horizon-cell-username">
+                        {contact.displayName || contact.display_name || contact.username}
+                      </span>
+                      <span className="horizon-cell-snippet">@{contact.username}</span>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <button
+                        type="button"
+                        className="mate-icon-btn"
+                        style={{ width: '36px', height: '36px', borderRadius: '10px' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleStartChatWith(contact);
+                        }}
+                        title="Message"
+                        aria-label={`Message ${contact.username}`}
+                      >
+                        <ChatIcon size={17} />
+                      </button>
+                      <button
+                        type="button"
+                        className="mate-icon-btn"
+                        style={{ width: '36px', height: '36px', borderRadius: '10px' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleStartChatWith(contact);
+                        }}
+                        title="Voice Call"
+                        aria-label={`Call ${contact.username}`}
+                      >
+                        <Phone size={17} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </>
+      )}
+
+      {/* ======================================================== */}
+      {/* TAB 3: SETTINGS & PROFILE                                */}
+      {/* ======================================================== */}
+      {activeTab === 'settings' && (
+        <>
+          <div className="horizon-toolbar">
+            <button
+              className="mate-icon-btn"
+              onClick={() => setActiveTab('chats')}
+              title="Back"
+              aria-label="Back to Chats"
+            >
+              <ArrowLeft size={18} />
+            </button>
+
+            <span className="horizon-toolbar-title">Settings</span>
+
+            <button
+              className="mate-icon-btn"
+              onClick={() => {
+                if ((user.isAdmin || user.is_admin) && onOpenAdmin) {
+                  onOpenAdmin();
+                } else {
+                  setShowProfileModal(true);
+                }
+              }}
+              title={(user.isAdmin || user.is_admin) ? 'Admin Dashboard' : 'Edit Profile'}
+              aria-label="Preferences"
+            >
+              <SlidersHorizontal size={18} />
+            </button>
+          </div>
+
+          <div className="horizon-chat-recycler" style={{ padding: '8px 16px 96px 16px', gap: '16px' }}>
+            {/* Profile Card */}
+            <div
+              style={{
+                backgroundColor: '#FFFFFF',
+                border: '1px solid var(--color-border)',
+                borderRadius: '18px',
+                padding: '16px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '16px'
+              }}
+            >
+              <div className="horizon-cell-avatar" style={{ width: '64px', height: '64px', fontSize: '20px' }}>
+                {user.avatarUrl && !failedAvatars[user.avatarUrl] ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.username}
+                    className="horizon-avatar-img"
+                    onError={() => handleAvatarError(user.avatarUrl)}
+                  />
+                ) : (
+                  (user.displayName || user.username || 'U').slice(0, 2).toUpperCase()
+                )}
+              </div>
+
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: '18px', fontWeight: 700, color: '#111111' }}>
+                  {user.displayName || user.username}
+                </div>
+                <div style={{ fontSize: '13px', color: 'var(--color-text-muted)', marginBottom: '8px' }}>
+                  @{user.username}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowProfileModal(true)}
+                  style={{
+                    backgroundColor: 'var(--pastel-mint)',
+                    color: '#111111',
+                    border: 'none',
+                    borderRadius: '999px',
+                    padding: '5px 14px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Edit Profile
+                </button>
+              </div>
+            </div>
+
+            {/* Grouped Settings Card */}
+            <div
+              style={{
+                backgroundColor: '#F9FAFB',
+                border: '1px solid var(--color-border)',
+                borderRadius: '18px',
+                overflow: 'hidden'
+              }}
+            >
+              {[
+                {
+                  icon: <LockKey size={19} />,
+                  label: 'Account & Privacy',
+                  onClick: () => setShowProfileModal(true)
+                },
+                {
+                  icon: <Bell size={19} />,
+                  label: 'Notifications',
+                  toggle: true
+                },
+                {
+                  icon: <Sun size={19} />,
+                  label: 'Appearance',
+                  value: 'Light',
+                  onClick: () => {}
+                },
+                {
+                  icon: <ImageIcon size={19} />,
+                  label: 'Chat Wallpaper',
+                  onClick: () => {}
+                },
+                {
+                  icon: <HardDrives size={19} />,
+                  label: 'Storage & Data',
+                  onClick: () => {}
+                },
+                {
+                  icon: <Question size={19} />,
+                  label: 'Help & Support',
+                  onClick: () => {}
+                },
+                ...((user.isAdmin || user.is_admin) && onOpenAdmin
+                  ? [{ icon: <Shield size={19} />, label: 'Admin Dashboard', onClick: onOpenAdmin }]
+                  : [])
+              ].map((item, idx, arr) => (
+                <div
+                  key={item.label}
+                  onClick={item.toggle ? () => setNotificationsEnabled(!notificationsEnabled) : item.onClick}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '14px 16px',
+                    cursor: 'pointer',
+                    borderBottom: idx < arr.length - 1 ? '1px solid var(--color-border)' : 'none'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#111111', fontSize: '14px', fontWeight: 500 }}>
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </div>
+                  {item.toggle ? (
+                    <div
+                      style={{
+                        width: '44px',
+                        height: '24px',
+                        borderRadius: '999px',
+                        backgroundColor: notificationsEnabled ? '#86EFAC' : '#D4D4D8',
+                        padding: '2px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: notificationsEnabled ? 'flex-end' : 'flex-start',
+                        transition: 'all 0.2s ease'
+                      }}
+                    >
+                      <div style={{ width: '20px', height: '20px', borderRadius: '50%', backgroundColor: '#FFFFFF', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--color-text-muted)', fontSize: '13px' }}>
+                      {item.value && <span>{item.value}</span>}
+                      <CaretRight size={16} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Separated Log Out Row */}
+            <button
+              type="button"
+              onClick={onLogout}
+              style={{
+                width: '100%',
+                backgroundColor: '#F9FAFB',
+                border: '1px solid var(--color-border)',
+                borderRadius: '16px',
+                padding: '14px 16px',
+                color: 'var(--color-destructive)',
+                fontSize: '14px',
+                fontWeight: 600,
+                textAlign: 'left',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px'
+              }}
+            >
+              <LogOut size={18} />
+              <span>Log Out</span>
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* ======================================================== */}
+      {/* FLOATING BOTTOM PILL NAV + DETACHED '+' BUTTON           */}
+      {/* ======================================================== */}
+      <div className="mate-bottom-nav-wrap">
+        <div className="mate-bottom-pill">
+          <button
+            type="button"
+            className={`mate-nav-btn ${activeTab === 'chats' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('chats');
+              setSearchQuery('');
+            }}
+            title="Chats"
+            aria-label="Chats"
+          >
+            <ChatIcon size={20} weight={activeTab === 'chats' ? 'fill' : 'regular'} />
+          </button>
+          <button
+            type="button"
+            className={`mate-nav-btn ${activeTab === 'contacts' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('contacts');
+              setSearchQuery('');
+            }}
+            title="Contacts"
+            aria-label="Contacts"
+          >
+            <Users size={20} weight={activeTab === 'contacts' ? 'fill' : 'regular'} />
+          </button>
+          <button
+            type="button"
+            className={`mate-nav-btn ${activeTab === 'settings' ? 'active' : ''}`}
+            onClick={() => setActiveTab('settings')}
+            title="Settings"
+            aria-label="Settings"
+          >
+            <GearSix size={20} weight={activeTab === 'settings' ? 'fill' : 'regular'} />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="mate-bottom-fab"
+          onClick={() => setShowNewChatModal(true)}
+          title="New Chat"
+          aria-label="New Chat"
+          id="fabNewChat"
+        >
+          <Plus size={22} />
+        </button>
       </div>
 
-      {/* Floating Action Button (Sunset Glow Amber #F59E0B) */}
-      <button
-        id="fabNewChat"
-        className="horizon-fab"
-        onClick={() => setShowNewChatModal(true)}
-        title="Start New Conversation"
-      >
-        <MessageSquarePlus size={24} />
-      </button>
-
-      {/* New Conversation Modal (Search Directory) */}
+      {/* ======================================================== */}
+      {/* NEW CHAT / GROUP PICKER MODAL                            */}
+      {/* ======================================================== */}
       {showNewChatModal && (
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            backgroundColor: 'rgba(14, 22, 38, 0.85)',
-            backdropFilter: 'blur(6px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px',
-            zIndex: 150,
-            animation: 'fadeIn 0.2s ease'
-          }}
-        >
+        <div className="horizon-modal-overlay" style={{ backgroundColor: 'rgba(17, 17, 17, 0.35)', backdropFilter: 'blur(4px)' }}>
           <div
+            className="horizon-modal-card"
             style={{
-              width: '100%',
-              maxWidth: '360px',
-              backgroundColor: 'var(--color-surface-elevated)',
-              borderRadius: '16px',
-              padding: '22px',
-              border: '1px solid rgba(245, 158, 11, 0.3)',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.8)'
+              backgroundColor: '#FFFFFF',
+              border: '1px solid var(--color-border)',
+              borderRadius: '24px',
+              maxWidth: '400px',
+              maxHeight: '85vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden'
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-              <h3 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--color-text-primary)' }}>
-                Start New Chat
-              </h3>
+            <div className="horizon-toolbar" style={{ padding: '12px 16px' }}>
               <button
+                type="button"
+                className="mate-icon-btn"
                 onClick={() => {
                   setShowNewChatModal(false);
                   setSearchUsername('');
                   setLookupResult([]);
+                  setSelectedContactIds([]);
                   setLookupError('');
                 }}
-                style={{ background: 'none', border: 'none', color: 'var(--color-text-muted)', cursor: 'pointer' }}
+                aria-label="Close New Chat"
               >
-                <X size={20} />
+                <X size={18} />
+              </button>
+
+              <span className="horizon-toolbar-title">New Chat</span>
+
+              <button
+                type="button"
+                onClick={handleNextNewChat}
+                disabled={suggestedList.length === 0}
+                style={{
+                  backgroundColor: '#111111',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  borderRadius: '999px',
+                  padding: '8px 18px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  opacity: suggestedList.length === 0 ? 0.4 : 1
+                }}
+              >
+                Next
               </button>
             </div>
 
-            <p style={{ fontSize: '13px', color: 'var(--color-text-muted)', marginBottom: '14px' }}>
-              Lookup a user by their unique alphanumeric handle:
-            </p>
+            <form onSubmit={handleLookupUser} className="mate-search-pill" style={{ marginTop: 0 }}>
+              <Search size={18} color="var(--color-text-muted)" />
+              <input
+                id="etSearchUsername"
+                type="text"
+                placeholder="Search people..."
+                value={searchUsername}
+                onChange={(e) => setSearchUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                autoFocus
+              />
+              {lookingUp && <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} />}
+            </form>
 
-            <form onSubmit={handleLookupUser} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ position: 'relative' }}>
-                <input
-                  id="etSearchUsername"
-                  type="text"
-                  placeholder="e.g. sarah or @sarah"
-                  value={searchUsername}
-                  onChange={(e) => setSearchUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-                  className="horizon-input-field"
-                  style={{ height: '46px', fontSize: '14px' }}
-                  autoFocus
-                />
+            {lookupError && (
+              <div className="horizon-error-banner" style={{ margin: '0 16px 8px 16px' }}>
+                {lookupError}
+              </div>
+            )}
+
+            <div style={{ padding: '0 16px 12px 16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div
+                onClick={() => handleNextNewChat()}
+                style={{
+                  backgroundColor: '#F9FAFB',
+                  borderRadius: '14px',
+                  padding: '10px 12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                  cursor: 'pointer'
+                }}
+              >
+                <div style={{ width: '36px', height: '36px', borderRadius: '10px', backgroundColor: 'var(--pastel-pink)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#111111' }}>
+                  <Users size={18} weight="fill" />
+                </div>
+                <span style={{ fontSize: '14px', fontWeight: 600, color: '#111111' }}>New Group</span>
               </div>
 
-              {lookupError && (
-                <div className="horizon-error-banner" style={{ fontSize: '12px', padding: '6px 10px' }}>
-                  {lookupError}
+              <div
+                onClick={() => handleNextNewChat()}
+                style={{
+                  backgroundColor: '#F9FAFB',
+                  borderRadius: '14px',
+                  padding: '10px 12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                  cursor: 'pointer'
+                }}
+              >
+                <div style={{ width: '36px', height: '36px', borderRadius: '10px', backgroundColor: 'var(--pastel-mint)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#111111' }}>
+                  <Megaphone size={18} weight="fill" />
                 </div>
-              )}
+                <span style={{ fontSize: '14px', fontWeight: 600, color: '#111111' }}>New Broadcast</span>
+              </div>
+            </div>
 
-              {Array.isArray(lookupResult) && lookupResult.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '220px', overflowY: 'auto', marginTop: '4px' }}>
-                  {lookupResult.map((foundUser) => (
+            <div style={{ padding: '4px 16px 8px 16px', fontSize: '13px', fontWeight: 600, color: 'var(--color-text-muted)' }}>
+              Suggested
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto', padding: '0 12px 16px 12px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              {suggestedList.length === 0 ? (
+                <div style={{ padding: '20px', textAlign: 'center', fontSize: '13px', color: 'var(--color-text-muted)' }}>
+                  Type a username and press Enter to search directory.
+                </div>
+              ) : (
+                suggestedList.map((foundUser) => {
+                  const isSelected = selectedContactIds.includes(foundUser.id);
+                  const avatarSrc = foundUser.avatar_url || foundUser.avatarUrl;
+                  return (
                     <div
                       key={foundUser.id}
+                      onClick={() => handleStartChatWith(foundUser)}
                       style={{
-                        backgroundColor: 'var(--color-surface)',
-                        border: '1px solid rgba(245, 158, 11, 0.35)',
-                        borderRadius: '12px',
-                        padding: '12px 14px',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'space-between'
+                        gap: '12px',
+                        padding: '8px 10px',
+                        borderRadius: '14px',
+                        cursor: 'pointer'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <div className={`horizon-cell-avatar ${foundUser.online ? 'online' : ''}`} style={{ width: '40px', height: '40px', fontSize: '15px' }}>
-                          {(foundUser.avatar_url || foundUser.avatarUrl) && !failedAvatars[foundUser.avatar_url || foundUser.avatarUrl] ? (
-                            <img
-                              src={foundUser.avatar_url || foundUser.avatarUrl}
-                              alt={foundUser.username}
-                              className="horizon-avatar-img"
-                              onError={() => handleAvatarError(foundUser.avatar_url || foundUser.avatarUrl)}
-                            />
-                          ) : (
-                            foundUser.username.slice(0, 2).toUpperCase()
-                          )}
+                      <div className={`horizon-cell-avatar ${foundUser.online ? 'online' : ''}`} style={{ width: '42px', height: '42px', fontSize: '14px' }}>
+                        {avatarSrc && !failedAvatars[avatarSrc] ? (
+                          <img
+                            src={avatarSrc}
+                            alt={foundUser.username}
+                            className="horizon-avatar-img"
+                            onError={() => handleAvatarError(avatarSrc)}
+                          />
+                        ) : (
+                          foundUser.username.slice(0, 2).toUpperCase()
+                        )}
+                      </div>
+
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: '14px', color: '#111111' }}>
+                          {foundUser.displayName || foundUser.display_name || foundUser.username}
                         </div>
-                        <div>
-                          <div style={{ fontWeight: 700, color: 'var(--color-text-primary)', fontSize: '15px' }}>
-                            @{foundUser.username}
-                          </div>
-                          <div style={{ fontSize: '11px', color: foundUser.online ? 'var(--color-accent-amber)' : 'var(--color-text-muted)' }}>
-                            {foundUser.online ? 'Online now' : 'Offline'}
-                          </div>
+                        <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {foundUser.bioStatus || foundUser.bio_status || `@${foundUser.username}`}
                         </div>
                       </div>
 
                       <button
                         type="button"
-                        onClick={() => handleStartChatWith(foundUser)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleContactSelection(foundUser.id);
+                        }}
+                        aria-label={`Select ${foundUser.username}`}
                         style={{
-                          backgroundColor: 'var(--color-accent-amber)',
-                          color: '#0E1626',
-                          border: 'none',
-                          padding: '7px 14px',
-                          borderRadius: '8px',
-                          fontWeight: 700,
-                          fontSize: '12px',
+                          width: '22px',
+                          height: '22px',
+                          borderRadius: '6px',
+                          border: isSelected ? 'none' : '1.5px solid #D4D4D8',
+                          backgroundColor: isSelected ? '#111111' : '#FFFFFF',
+                          color: '#FFFFFF',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
                           cursor: 'pointer'
                         }}
                       >
-                        Open Chat
+                        {isSelected && <Check size={13} weight="bold" />}
                       </button>
                     </div>
-                  ))}
-                </div>
+                  );
+                })
               )}
-
-              <button
-                type="submit"
-                disabled={lookingUp || !searchUsername.trim()}
-                className="horizon-btn-primary"
-                style={{ height: '44px', marginTop: '4px' }}
-              >
-                {lookingUp ? (
-                  <>
-                    <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} />
-                    <span>Searching...</span>
-                  </>
-                ) : (
-                  <span>Search Directory</span>
-                )}
-              </button>
-            </form>
+            </div>
           </div>
         </div>
       )}
+
       {/* Hidden File Input for Avatar Upload */}
       <input
         type="file"
@@ -780,33 +1221,33 @@ export default function HorizonChatList({
 
       {/* User Profile & Avatar Settings Modal */}
       {showProfileModal && (
-        <div className="horizon-modal-overlay">
-          <div className="horizon-modal-card" style={{ maxWidth: '380px' }}>
-            <div className="horizon-modal-header">
+        <div className="horizon-modal-overlay" style={{ backgroundColor: 'rgba(17, 17, 17, 0.35)', backdropFilter: 'blur(4px)' }}>
+          <div className="horizon-modal-card" style={{ maxWidth: '380px', backgroundColor: '#FFFFFF', border: '1px solid var(--color-border)', borderRadius: '24px' }}>
+            <div className="horizon-modal-header" style={{ borderBottom: '1px solid var(--color-border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <User size={18} color="var(--color-accent-amber)" />
-                <h3 className="horizon-modal-title">My Profile & Avatar</h3>
+                <User size={18} color="#111111" />
+                <h3 className="horizon-modal-title" style={{ color: '#111111' }}>Edit Profile</h3>
               </div>
               <button
-                className="horizon-dock-clip"
+                className="mate-icon-btn"
+                style={{ width: '32px', height: '32px', borderRadius: '10px' }}
                 onClick={() => setShowProfileModal(false)}
                 title="Close"
+                aria-label="Close"
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 
             <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
-              {/* Avatar Preview with R2 Upload Button */}
               <div style={{ position: 'relative' }}>
                 <div
                   className="horizon-cell-avatar"
                   style={{
-                    width: '96px',
-                    height: '96px',
-                    fontSize: '32px',
-                    border: '3px solid var(--color-accent-amber)',
-                    boxShadow: '0 4px 20px rgba(0,0,0,0.5)'
+                    width: '88px',
+                    height: '88px',
+                    fontSize: '28px',
+                    border: '2px solid var(--color-border)'
                   }}
                 >
                   {user.avatarUrl && !failedAvatars[user.avatarUrl] ? (
@@ -829,41 +1270,41 @@ export default function HorizonChatList({
                     position: 'absolute',
                     bottom: '0',
                     right: '0',
-                    width: '32px',
-                    height: '32px',
+                    width: '30px',
+                    height: '30px',
                     borderRadius: '50%',
-                    backgroundColor: 'var(--color-accent-amber)',
-                    border: '2px solid var(--color-bg-base)',
+                    backgroundColor: '#111111',
+                    border: '2px solid #FFFFFF',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     cursor: 'pointer',
-                    color: '#0E1626'
+                    color: '#FFFFFF'
                   }}
-                  title="Upload New Avatar (Cloudflare R2)"
+                  title="Upload New Avatar"
+                  aria-label="Upload New Avatar"
                 >
                   {uploadingAvatar ? (
-                    <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} />
+                    <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} />
                   ) : (
-                    <Camera size={16} />
+                    <Camera size={15} />
                   )}
                 </button>
               </div>
 
               {uploadingAvatar && (
-                <div style={{ fontSize: '12px', color: 'var(--color-accent-amber)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />
-                  <span>Uploading directly to Cloudflare R2...</span>
+                  <span>Uploading avatar...</span>
                 </div>
               )}
 
               {avatarError && (
-                <div style={{ fontSize: '12px', color: '#EF4444', textAlign: 'center' }}>
+                <div style={{ fontSize: '12px', color: '#DC2626', textAlign: 'center' }}>
                   {avatarError}
                 </div>
               )}
 
-              {/* Form Details */}
               <form onSubmit={handleSaveProfileDetails} style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div>
                   <label style={{ fontSize: '11px', color: 'var(--color-text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
@@ -876,9 +1317,9 @@ export default function HorizonChatList({
                     style={{
                       width: '100%',
                       padding: '10px 12px',
-                      backgroundColor: 'rgba(255,255,255,0.03)',
-                      border: '1px solid rgba(255,255,255,0.08)',
-                      borderRadius: '8px',
+                      backgroundColor: 'var(--color-surface-elevated)',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: '10px',
                       color: 'var(--color-text-muted)',
                       fontSize: '13px',
                       marginTop: '4px'
@@ -898,10 +1339,10 @@ export default function HorizonChatList({
                     style={{
                       width: '100%',
                       padding: '10px 12px',
-                      backgroundColor: 'var(--color-surface)',
-                      border: '1px solid rgba(255,255,255,0.1)',
-                      borderRadius: '8px',
-                      color: 'var(--color-text-primary)',
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: '10px',
+                      color: '#111111',
                       fontSize: '13px',
                       marginTop: '4px'
                     }}
@@ -920,10 +1361,10 @@ export default function HorizonChatList({
                     style={{
                       width: '100%',
                       padding: '10px 12px',
-                      backgroundColor: 'var(--color-surface)',
-                      border: '1px solid rgba(255,255,255,0.1)',
-                      borderRadius: '8px',
-                      color: 'var(--color-text-primary)',
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: '10px',
+                      color: '#111111',
                       fontSize: '13px',
                       marginTop: '4px'
                     }}
@@ -937,11 +1378,12 @@ export default function HorizonChatList({
                     style={{
                       flex: 1,
                       padding: '10px',
-                      backgroundColor: 'transparent',
-                      border: '1px solid rgba(255,255,255,0.12)',
-                      borderRadius: '8px',
-                      color: 'var(--color-text-muted)',
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: '12px',
+                      color: '#111111',
                       fontSize: '13px',
+                      fontWeight: 600,
                       cursor: 'pointer'
                     }}
                   >
@@ -951,7 +1393,7 @@ export default function HorizonChatList({
                     type="submit"
                     disabled={savingProfile}
                     className="horizon-btn-primary"
-                    style={{ flex: 1, padding: '10px', fontSize: '13px' }}
+                    style={{ flex: 1, height: '40px', fontSize: '13px', borderRadius: '12px' }}
                   >
                     {savingProfile ? (
                       <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} />

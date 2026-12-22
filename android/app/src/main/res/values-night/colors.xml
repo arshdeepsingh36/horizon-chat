@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mate UI Dark Theme Tokens (Default) -->
+    <color name="bg_base">#0F1117</color>
+    <color name="background_dark">#0F1117</color>
+    <color name="surface">#161922</color>
+    <color name="surface_elevated">#1E222E</color>
+    <color name="border_hairline">#2A2F3D</color>
+    <color name="bubble_sent">#253256</color>
+    <color name="bubble_received">#1E222E</color>
+    <color name="primary_coral">#F4F4F6</color>
+    <color name="primary_coral_dark">#D4D4D8</color>
+    <color name="accent_amber">#F4F4F6</color>
+    <color name="accent_glow">#F4F4F6</color>
+    <color name="text_primary">#F4F4F6</color>
+    <color name="text_secondary">#A1A7B8</color>
+    <color name="text_muted">#8E95A8</color>
+    <color name="ticks_sent">#8E95A8</color>
+    <color name="ticks_read">#86EFAC</color>
+    <color name="overlay_blur">#D90F1117</color>
+    <color name="online_green">#4ADE80</color>
+    <color name="error_red">#F87171</color>
+
+    <color name="pill_active_bg">#F4F4F6</color>
+    <color name="pill_active_text">#111111</color>
+
+    <!-- Subtle Gradients (Dark) -->
+    <color name="grad_canvas_start">#0E1016</color>
+    <color name="grad_canvas_end">#171B26</color>
+    <color name="grad_bubble_sent_start">#2D3C66</color>
+    <color name="grad_bubble_sent_end">#1E2845</color>
+
+    <!-- Pastel Semantics (Tinted for Dark) -->
+    <color name="pastel_pink">#281A24</color>
+    <color name="pastel_pink_badge">#F9A8D4</color>
+    <color name="pastel_mint">#16261E</color>
+    <color name="pastel_mint_badge">#86EFAC</color>
+    <color name="pastel_yellow">#262314</color>
+    <color name="pastel_yellow_badge">#FDE047</color>
+</resources>

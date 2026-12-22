@@ -65,7 +65,7 @@
                     android:id="@+id/btnDownloadDoc"
                     android:layout_width="28dp"
                     android:layout_height="28dp"
-                    android:src="@android:drawable/stat_sys_download"
+                    android:src="@drawable/ic_download_save"
                     app:tint="@color/text_primary" />
 
             </LinearLayout>
@@ -98,5 +98,19 @@
         </LinearLayout>
 
     </androidx.cardview.widget.CardView>
+
+    <TextView
+        android:id="@+id/tvReactionsBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:background="@drawable/bg_reaction_pill"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="3dp"
+        android:textSize="12sp"
+        android:textColor="@color/text_primary"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/cardDoc"
+        app:layout_constraintEnd_toEndOf="@id/cardDoc" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>
