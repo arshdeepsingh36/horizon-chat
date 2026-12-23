@@ -217,6 +217,7 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
     override fun onResume() {
         super.onResume()
         applySavedChatWallpaper()
+        MessageDispatchManager.initialize(authToken, context = applicationContext)
         MessageDispatchManager.setCurrentUser(currentUserId)
         MessageDispatchManager.setActivePartner(targetUserId)
         MessageDispatchManager.setIncomingCallLauncher { invite ->

@@ -46,6 +46,7 @@ object MessageDispatchManager {
     }
 
     private var globalSocket: Socket? = null
+    private var appContext: android.content.Context? = null
     private var activeAuthToken: String = ""
     private var activeServerUrl: String = ApiClient.BASE_URL.trimEnd('/')
     private var currentUserId: Int = 0
@@ -100,7 +101,12 @@ object MessageDispatchManager {
         listeners.remove(listener)
     }
 
-    fun initialize(authToken: String, serverUrl: String = ApiClient.BASE_URL.trimEnd('/')) {
+    fun initialize(
+        authToken: String,
+        serverUrl: String = ApiClient.BASE_URL.trimEnd('/'),
+        context: android.content.Context? = null
+    ) {
+        if (context != null) appContext = context.applicationContext
         if (authToken.isEmpty()) return
         activeAuthToken = authToken
         activeServerUrl = serverUrl
@@ -278,13 +284,21 @@ object MessageDispatchManager {
 
                 on("call_invite") { args ->
                     val data = args.firstOrNull() as? JSONObject ?: return@on
+                    android.util.Log.d("PChatCall", "call_invite received: $data")
                     if (isInActiveCall) {
                         val fromId = data.optInt("fromUserId", 0)
                         if (fromId > 0) {
                             emit("call_busy", JSONObject().apply { put("targetUserId", fromId) })
                         }
                     } else {
-                        incomingCallLauncher?.invoke(data)
+                        val launcher = incomingCallLauncher
+                        if (launcher != null) {
+                            launcher.invoke(data)
+                        } else {
+                            appContext?.let { ctx ->
+                                com.chatapp.horizon.ui.CallActivity.launchIncoming(ctx, data)
+                            }
+                        }
                     }
                 }
                 on("call_accept") { args ->

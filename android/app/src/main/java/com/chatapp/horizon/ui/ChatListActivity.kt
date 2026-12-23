@@ -332,7 +332,7 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
 
     private fun initSocketAndQueue() {
         if (authToken.isEmpty()) return
-        MessageDispatchManager.initialize(authToken)
+        MessageDispatchManager.initialize(authToken, context = applicationContext)
     }
 
     private fun loadChats() {

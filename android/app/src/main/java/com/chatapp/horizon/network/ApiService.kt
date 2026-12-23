@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
 
 interface ApiService {
 
-    @GET("api/health")
+    @GET("health")
     suspend fun pingHealth(): Response<GenericResponse>
 
     @POST("api/auth/register")

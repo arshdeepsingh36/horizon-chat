@@ -339,11 +339,13 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         // PeerConnection with free Google STUN servers
         val iceServers = listOf(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
+            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
+            PeerConnection.IceServer.builder("stun:stun2.l.google.com:19302").createIceServer(),
+            PeerConnection.IceServer.builder("stun:stun3.l.google.com:19302").createIceServer()
         )
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_ONCE
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
 
         peerConnection = factory!!.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
@@ -368,6 +370,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             }
 
             override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState?) {
+                android.util.Log.d("PChatCall", "ICE state: $newState")
                 runOnUiThread {
                     when (newState) {
                         PeerConnection.IceConnectionState.CONNECTED -> {
@@ -607,9 +610,9 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
     }
 
     private open class SimpleSdpObserver : SdpObserver {
-        override fun onCreateSuccess(p0: SessionDescription) {}
+        override fun onCreateSuccess(sdp: SessionDescription) {}
         override fun onSetSuccess() {}
-        override fun onCreateFailure(p0: String?) {}
-        override fun onSetFailure(p0: String?) {}
+        override fun onCreateFailure(error: String?) {}
+        override fun onSetFailure(error: String?) {}
     }
 }
