@@ -1,7 +1,13 @@
 # Add project specific ProGuard rules here.
 -keep class io.socket.** { *; }
 -keep class okhttp3.** { *; }
+-keep class retrofit2.** { *; }
+-keep class org.webrtc.** { *; }
 -keep class com.google.gson.** { *; }
 -keep class com.chatapp.horizon.models.** { *; }
+-keep class com.chatapp.horizon.network.** { *; }
+-dontwarn org.webrtc.**
+-dontwarn okhttp3.**
+-dontwarn retrofit2.**
 -keepattributes Signature
 -keepattributes *Annotation*
