@@ -1,10 +1,16 @@
 package com.chatapp.horizon.ui
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
@@ -15,16 +21,21 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Rational
 import android.view.View
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.bumptech.glide.Glide
 import com.chatapp.horizon.R
 import com.chatapp.horizon.databinding.ActivityCallBinding
 import com.chatapp.horizon.network.ApiClient
 import com.chatapp.horizon.network.MessageDispatchManager
+import com.chatapp.horizon.utils.AppThemeHelper
+import com.chatapp.horizon.utils.CallLogHelper
 import org.json.JSONObject
 import org.webrtc.*
 import java.util.Locale
@@ -37,6 +48,8 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         const val EXTRA_TARGET_AVATAR = "TARGET_AVATAR"
         const val EXTRA_IS_VIDEO = "IS_VIDEO"
         const val EXTRA_IS_INCOMING = "IS_INCOMING"
+        private const val ONGOING_CALL_CHANNEL_ID = "pchat_ongoing_call"
+        private const val ONGOING_CALL_NOTIF_ID = 4401
 
         fun launchOutgoing(
             context: Context,
@@ -84,12 +97,16 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
     private var isSpeakerOn = false
     private var isVideoEnabled = false
     private var isCallConnected = false
+    private var isSwappedViews = false
+    private var hasLoggedCall = false
+    private var callOutcomeDirection: String? = null
 
     private var eglBase: EglBase? = null
     private var factory: PeerConnectionFactory? = null
     private var peerConnection: PeerConnection? = null
     private var localAudioTrack: AudioTrack? = null
     private var localVideoTrack: VideoTrack? = null
+    private var remoteVideoTrack: VideoTrack? = null
     private var videoCapturer: CameraVideoCapturer? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
 
@@ -119,7 +136,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!audioGranted) {
             Toast.makeText(this, "Microphone permission is required for calls", Toast.LENGTH_SHORT).show()
-            endAndClose(notifyPeer = true)
+            endAndClose(notifyPeer = true, outcome = "MISSED")
             return@registerForActivityResult
         }
         startCallFlow()
@@ -143,6 +160,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
+        setupBackToBackgroundOrPip()
         setupUI()
         setupControls()
 
@@ -159,7 +177,119 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         }
     }
 
+    private fun setupBackToBackgroundOrPip() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                minimizeOrEnterPip()
+            }
+        })
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (isVideoCall && isCallConnected && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            enterCallPipMode()
+        }
+    }
+
+    private fun minimizeOrEnterPip() {
+        if (isVideoCall && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            enterCallPipMode()
+        } else {
+            showOngoingCallNotification()
+            moveTaskToBack(true)
+        }
+    }
+
+    private fun enterCallPipMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(9, 16))
+                    .build()
+                enterPictureInPictureMode(params)
+            } catch (_: Exception) {
+                showOngoingCallNotification()
+                moveTaskToBack(true)
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        val uiVis = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
+        binding.layoutCallHeader.visibility = uiVis
+        binding.viewTopScrim.visibility = uiVis
+        binding.btnMinimizeCall.visibility = uiVis
+        binding.layoutActiveControls.visibility = uiVis
+        if (isInPictureInPictureMode) {
+            binding.cardLocalVideo.visibility = View.GONE
+            binding.layoutIncomingControls.visibility = View.GONE
+        } else {
+            binding.cardLocalVideo.visibility = if (isVideoEnabled) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun showOngoingCallNotification() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(
+                    ONGOING_CALL_CHANNEL_ID,
+                    "Ongoing Calls",
+                    NotificationManager.IMPORTANCE_LOW
+                )
+                nm.createNotificationChannel(ch)
+            }
+            val returnIntent = Intent(this, CallActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            }
+            val pi = PendingIntent.getActivity(
+                this,
+                0,
+                returnIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notif = NotificationCompat.Builder(this, ONGOING_CALL_CHANNEL_ID)
+                .setSmallIcon(if (isVideoCall) R.drawable.ic_video_call else R.drawable.ic_call)
+                .setContentTitle(targetName)
+                .setContentText("Ongoing ${if (isVideoCall) "video" else "voice"} call • Tap to return")
+                .setOngoing(true)
+                .setContentIntent(pi)
+                .build()
+            nm.notify(ONGOING_CALL_NOTIF_ID, notif)
+        } catch (_: Exception) {}
+    }
+
+    private fun cancelOngoingCallNotification() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(ONGOING_CALL_NOTIF_ID)
+        } catch (_: Exception) {}
+    }
+
+    override fun onResume() {
+        super.onResume()
+        cancelOngoingCallNotification()
+    }
+
     private fun setupUI() {
+        val theme = AppThemeHelper.getTheme(this)
+        val density = resources.displayMetrics.density
+        binding.rootCall.background = AppThemeHelper.makeCanvasDrawable(theme)
+        binding.layoutActiveControls.background = GradientDrawable().apply {
+            setColor(Color.parseColor(if (theme.isDark) "#E618181B" else "#EBFFFFFF"))
+            cornerRadius = 999f
+            setStroke((1f * density).toInt().coerceAtLeast(1), theme.border)
+        }
+        binding.layoutIncomingControls.background = GradientDrawable().apply {
+            setColor(Color.parseColor(if (theme.isDark) "#E618181B" else "#EBFFFFFF"))
+            cornerRadius = 28f * density
+            setStroke((1f * density).toInt().coerceAtLeast(1), theme.border)
+        }
+
         binding.tvCallPartnerName.text = targetName
         binding.tvCallAvatarInitials.text = targetName.take(1).uppercase()
         if (!targetAvatar.isNullOrEmpty()) {
@@ -174,6 +304,14 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
     }
 
     private fun setupControls() {
+        binding.btnMinimizeCall.setOnClickListener {
+            minimizeOrEnterPip()
+        }
+
+        binding.cardLocalVideo.setOnClickListener {
+            swapLocalAndRemoteVideo()
+        }
+
         binding.btnAcceptCall.setOnClickListener {
             stopRingtone()
             binding.layoutIncomingControls.visibility = View.GONE
@@ -187,11 +325,16 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             MessageDispatchManager.emitCallEvent("call_reject", JSONObject().apply {
                 put("targetUserId", targetUserId)
             })
-            endAndClose(notifyPeer = false)
+            endAndClose(notifyPeer = false, outcome = "DECLINED")
         }
 
         binding.btnEndCall.setOnClickListener {
-            endAndClose(notifyPeer = true)
+            val outcome = when {
+                isCallConnected -> if (isIncoming) "INCOMING" else "OUTGOING"
+                isIncoming -> "MISSED"
+                else -> "MISSED"
+            }
+            endAndClose(notifyPeer = true, outcome = outcome)
         }
 
         binding.btnToggleMute.setOnClickListener {
@@ -199,7 +342,10 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             localAudioTrack?.setEnabled(!isMuted)
             binding.btnToggleMute.setImageResource(if (isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
             binding.btnToggleMute.backgroundTintList = android.content.res.ColorStateList.valueOf(
-                android.graphics.Color.parseColor(if (isMuted) "#EF4444" else "#27272A")
+                Color.parseColor(if (isMuted) "#FCA5A5" else "#27272A")
+            )
+            binding.btnToggleMute.setColorFilter(
+                Color.parseColor(if (isMuted) "#111111" else "#FFFFFF")
             )
         }
 
@@ -226,21 +372,47 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         }
     }
 
+    private fun swapLocalAndRemoteVideo() {
+        val local = localVideoTrack ?: return
+        isSwappedViews = !isSwappedViews
+        local.removeSink(binding.localVideoView)
+        local.removeSink(binding.remoteVideoView)
+        remoteVideoTrack?.removeSink(binding.remoteVideoView)
+        remoteVideoTrack?.removeSink(binding.localVideoView)
+
+        if (isSwappedViews) {
+            binding.remoteVideoView.visibility = View.VISIBLE
+            binding.layoutVoiceAvatar.visibility = View.GONE
+            local.addSink(binding.remoteVideoView)
+            remoteVideoTrack?.addSink(binding.localVideoView)
+        } else {
+            local.addSink(binding.localVideoView)
+            if (remoteVideoTrack != null) {
+                binding.remoteVideoView.visibility = View.VISIBLE
+                binding.layoutVoiceAvatar.visibility = View.GONE
+                remoteVideoTrack?.addSink(binding.remoteVideoView)
+            } else {
+                binding.remoteVideoView.visibility = View.GONE
+                binding.layoutVoiceAvatar.visibility = View.VISIBLE
+            }
+        }
+    }
+
     private fun updateSpeakerUI() {
         binding.btnToggleSpeaker.backgroundTintList = android.content.res.ColorStateList.valueOf(
-            android.graphics.Color.parseColor(if (isSpeakerOn) "#86EFAC" else "#27272A")
+            Color.parseColor(if (isSpeakerOn) "#86EFAC" else "#27272A")
         )
         binding.btnToggleSpeaker.setColorFilter(
-            android.graphics.Color.parseColor(if (isSpeakerOn) "#111111" else "#FFFFFF")
+            Color.parseColor(if (isSpeakerOn) "#111111" else "#FFFFFF")
         )
     }
 
     private fun updateVideoButtonUI() {
         binding.btnToggleVideo.backgroundTintList = android.content.res.ColorStateList.valueOf(
-            android.graphics.Color.parseColor(if (isVideoEnabled) "#86EFAC" else "#27272A")
+            Color.parseColor(if (isVideoEnabled) "#86EFAC" else "#27272A")
         )
         binding.btnToggleVideo.setColorFilter(
-            android.graphics.Color.parseColor(if (isVideoEnabled) "#111111" else "#FFFFFF")
+            Color.parseColor(if (isVideoEnabled) "#111111" else "#FFFFFF")
         )
     }
 
@@ -300,15 +472,14 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             .setVideoDecoderFactory(decoderFactory)
             .createPeerConnectionFactory()
 
-        // Initialize renderers
+        // Un-mirrored preview so user's camera matches natural orientation
         binding.localVideoView.init(eglBase!!.eglBaseContext, null)
-        binding.localVideoView.setMirror(true)
+        binding.localVideoView.setMirror(false)
         binding.localVideoView.setZOrderMediaOverlay(true)
 
         binding.remoteVideoView.init(eglBase!!.eglBaseContext, null)
         binding.remoteVideoView.setMirror(false)
 
-        // Audio source with echo cancellation & noise suppression (low bandwidth Opus)
         val audioConstraints = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
@@ -318,7 +489,6 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         val audioSource = factory!!.createAudioSource(audioConstraints)
         localAudioTrack = factory!!.createAudioTrack("ARDAMSa0", audioSource)
 
-        // Video source capped at 480x360 @ 15fps for low internet usage
         if (isVideoCall) {
             val enumerator = Camera2Enumerator(this)
             val camName = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
@@ -336,7 +506,6 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             }
         }
 
-        // PeerConnection with free Google STUN servers
         val iceServers = listOf(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
             PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
@@ -361,10 +530,15 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             override fun onTrack(transceiver: RtpTransceiver?) {
                 val track = transceiver?.receiver?.track()
                 if (track is VideoTrack) {
+                    remoteVideoTrack = track
                     runOnUiThread {
                         binding.remoteVideoView.visibility = View.VISIBLE
                         binding.layoutVoiceAvatar.visibility = View.GONE
-                        track.addSink(binding.remoteVideoView)
+                        if (isSwappedViews) {
+                            track.addSink(binding.localVideoView)
+                        } else {
+                            track.addSink(binding.remoteVideoView)
+                        }
                     }
                 }
             }
@@ -386,7 +560,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
                         PeerConnection.IceConnectionState.CLOSED -> {
                             if (isCallConnected) {
                                 Toast.makeText(this@CallActivity, "Call ended", Toast.LENGTH_SHORT).show()
-                                endAndClose(notifyPeer = false)
+                                endAndClose(notifyPeer = false, outcome = if (isIncoming) "INCOMING" else "OUTGOING")
                             }
                         }
                         else -> {}
@@ -404,7 +578,6 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             override fun onRenegotiationNeeded() {}
         })
 
-        // Add tracks & apply low-bandwidth bitrate caps (32 kbps audio, 380 kbps video)
         val streamIds = listOf("ARDAMS")
         localAudioTrack?.let { track ->
             val sender = peerConnection?.addTrack(track, streamIds)
@@ -420,9 +593,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         if (sender == null) return
         val params = sender.parameters
         if (params.encodings.isNotEmpty()) {
-            params.encodings.forEach { enc ->
-                enc.maxBitrateBps = maxBitrateBps
-            }
+            params.encodings.forEach { enc -> enc.maxBitrateBps = maxBitrateBps }
             sender.parameters = params
         }
     }
@@ -443,8 +614,6 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         }, constraints)
     }
 
-    // --- CallEventListener Callbacks ---
-
     override fun onCallAccepted(data: JSONObject) {
         runOnUiThread {
             binding.tvCallStatus.text = "Connecting..."
@@ -455,21 +624,21 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
     override fun onCallRejected(data: JSONObject) {
         runOnUiThread {
             Toast.makeText(this, "Call declined", Toast.LENGTH_SHORT).show()
-            endAndClose(notifyPeer = false)
+            endAndClose(notifyPeer = false, outcome = "DECLINED")
         }
     }
 
     override fun onCallBusy(data: JSONObject) {
         runOnUiThread {
             Toast.makeText(this, "$targetName is on another call", Toast.LENGTH_SHORT).show()
-            endAndClose(notifyPeer = false)
+            endAndClose(notifyPeer = false, outcome = "MISSED")
         }
     }
 
     override fun onCallUnavailable(data: JSONObject) {
         runOnUiThread {
             Toast.makeText(this, data.optString("reason", "User is offline"), Toast.LENGTH_SHORT).show()
-            endAndClose(notifyPeer = false)
+            endAndClose(notifyPeer = false, outcome = "MISSED")
         }
     }
 
@@ -483,16 +652,15 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
                 override fun onSetSuccess() {
                     isRemoteDescriptionSet = true
                     flushPendingIce()
-                    val constraints = MediaConstraints()
                     peerConnection?.createAnswer(object : SimpleSdpObserver() {
-                        override fun onCreateSuccess(answer: SessionDescription) {
-                            peerConnection?.setLocalDescription(SimpleSdpObserver(), answer)
+                        override fun onCreateSuccess(sdp: SessionDescription) {
+                            peerConnection?.setLocalDescription(SimpleSdpObserver(), sdp)
                             MessageDispatchManager.emitCallEvent("call_answer", JSONObject().apply {
                                 put("targetUserId", targetUserId)
-                                put("sdp", answer.description)
+                                put("sdp", sdp.description)
                             })
                         }
-                    }, constraints)
+                    }, MediaConstraints())
                 }
             }, offer)
         }
@@ -526,7 +694,12 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
     override fun onCallEnded(data: JSONObject) {
         runOnUiThread {
             Toast.makeText(this, "Call ended", Toast.LENGTH_SHORT).show()
-            endAndClose(notifyPeer = false)
+            val outcome = if (isCallConnected) {
+                if (isIncoming) "INCOMING" else "OUTGOING"
+            } else {
+                "MISSED"
+            }
+            endAndClose(notifyPeer = false, outcome = outcome)
         }
     }
 
@@ -561,7 +734,38 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         try { vibrator?.cancel() } catch (_: Exception) {}
     }
 
-    private fun endAndClose(notifyPeer: Boolean) {
+    private fun recordCallIfNeeded(outcome: String) {
+        if (hasLoggedCall || targetUserId <= 0) return
+        hasLoggedCall = true
+
+        CallLogHelper.addLog(
+            context = applicationContext,
+            partnerId = targetUserId,
+            partnerName = targetName,
+            partnerAvatar = targetAvatar,
+            isVideo = isVideoCall,
+            direction = outcome,
+            durationSec = callSeconds
+        )
+
+        if (!isIncoming) {
+            val prefs = getSharedPreferences("horizon_prefs", Context.MODE_PRIVATE)
+            val myId = prefs.getInt("user_id", -1)
+            if (myId > 0) {
+                val summary = CallLogHelper.buildChatCallSummary(isVideoCall, outcome, callSeconds)
+                MessageDispatchManager.sendMessage(
+                    senderId = myId,
+                    recipientId = targetUserId,
+                    text = summary,
+                    attachmentType = "CALL"
+                )
+            }
+        }
+    }
+
+    private fun endAndClose(notifyPeer: Boolean, outcome: String) {
+        callOutcomeDirection = outcome
+        recordCallIfNeeded(outcome)
         if (notifyPeer && targetUserId > 0) {
             MessageDispatchManager.emitCallEvent("call_end", JSONObject().apply {
                 put("targetUserId", targetUserId)
@@ -573,6 +777,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
 
     private fun cleanup() {
         stopRingtone()
+        cancelOngoingCallNotification()
         timerHandler.removeCallbacks(timerRunnable)
         MessageDispatchManager.removeCallListener(this)
         MessageDispatchManager.isInActiveCall = false
@@ -605,6 +810,11 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
     }
 
     override fun onDestroy() {
+        val fallbackOutcome = callOutcomeDirection ?: when {
+            isCallConnected -> if (isIncoming) "INCOMING" else "OUTGOING"
+            else -> "MISSED"
+        }
+        recordCallIfNeeded(fallbackOutcome)
         cleanup()
         super.onDestroy()
     }

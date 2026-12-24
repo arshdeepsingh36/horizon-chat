@@ -36,13 +36,29 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_centerInParent="true"
-                android:layout_marginHorizontal="52dp"
+                android:layout_marginStart="52dp"
+                android:layout_marginEnd="100dp"
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:text="Good morning!"
                 android:textColor="@color/text_primary"
                 android:textSize="17sp"
                 android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/btnCallLog"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_toStartOf="@id/btnSettings"
+                android:layout_centerVertical="true"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_mate_icon_btn"
+                android:src="@drawable/ic_call"
+                app:tint="@color/text_primary"
+                android:padding="10dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Call History" />
 
             <ImageView
                 android:id="@+id/btnSettings"

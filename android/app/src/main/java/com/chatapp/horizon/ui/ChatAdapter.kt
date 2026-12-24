@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.chatapp.horizon.R
+import com.chatapp.horizon.databinding.ItemChatCallBinding
 import com.chatapp.horizon.databinding.ItemChatDocBinding
 import com.chatapp.horizon.databinding.ItemChatLocationBinding
 import com.chatapp.horizon.databinding.ItemChatSentMediaBinding
@@ -48,7 +49,8 @@ class ChatAdapter(
     private val onVideoClicked: (ChatMessage) -> Unit = {},
     private val onReplyQuoteClicked: (Long) -> Unit = {},
     private val onMessageLongClicked: (ChatMessage, View) -> Unit = { _, _ -> },
-    private val onMessageDoubleTapped: (ChatMessage) -> Unit = {}
+    private val onMessageDoubleTapped: (ChatMessage) -> Unit = {},
+    private val onCallClicked: (ChatMessage) -> Unit = {}
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     companion object {
@@ -60,6 +62,7 @@ class ChatAdapter(
         private const val TYPE_LOCATION = 6
         private const val TYPE_DOCUMENT = 7
         private const val TYPE_VIDEO = 8
+        private const val TYPE_CALL = 9
         private const val MAX_HEAP_ITEMS = 200
     }
 
@@ -258,6 +261,7 @@ class ChatAdapter(
             msg.attachmentType == "VIDEO" -> TYPE_VIDEO
             msg.attachmentType == "AUDIO" -> TYPE_VOICE
             msg.attachmentType == "LOCATION" -> TYPE_LOCATION
+            msg.attachmentType == "CALL" -> TYPE_CALL
             msg.attachmentType == "DOCUMENT" -> TYPE_DOCUMENT
             msg.attachmentType == "IMAGE" -> if (isSent) TYPE_SENT_MEDIA else TYPE_RECEIVED_MEDIA
             isSent -> TYPE_SENT_TEXT
@@ -277,6 +281,7 @@ class ChatAdapter(
             }
             TYPE_LOCATION -> LocationViewHolder(ItemChatLocationBinding.inflate(inflater, parent, false))
             TYPE_DOCUMENT -> DocViewHolder(ItemChatDocBinding.inflate(inflater, parent, false))
+            TYPE_CALL -> CallViewHolder(ItemChatCallBinding.inflate(inflater, parent, false))
             else -> SentTextViewHolder(ItemMessageSentBinding.inflate(inflater, parent, false))
         }
     }
@@ -298,6 +303,7 @@ class ChatAdapter(
             is VoiceViewHolder -> holder.bind(msg, isSent, msg.id == activePlayingMsgId && activeMediaPlayer?.isPlaying == true)
             is LocationViewHolder -> holder.bind(msg, isSent)
             is DocViewHolder -> holder.bind(msg, isSent, activePastelTheme, onDocumentClicked)
+            is CallViewHolder -> holder.bind(msg, isSent, activePastelTheme, onCallClicked)
         }
 
         // Ensure clickable child views & cards propagate long-press
@@ -1059,6 +1065,66 @@ class ChatAdapter(
                 onVideoClicked(msg)
             }
             bindReactionsBadge(binding.tvReactionsBadge, binding.cardVideo.id, msg, isSent, binding.root)
+        }
+    }
+
+    class CallViewHolder(private val binding: ItemChatCallBinding) :
+        RecyclerView.ViewHolder(binding.root) {
+        fun bind(
+            msg: ChatMessage,
+            isSent: Boolean,
+            pastelTheme: PastelTheme?,
+            onCallClicked: (ChatMessage) -> Unit
+        ) {
+            val ctx = itemView.context
+            val density = itemView.resources.displayMetrics.density
+            val params = binding.cardCall.layoutParams as ConstraintLayout.LayoutParams
+            val content = binding.cardCall.getChildAt(0)
+            if (isSent) {
+                params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+                params.startToStart = ConstraintLayout.LayoutParams.UNSET
+                binding.ivTicks.visibility = View.VISIBLE
+                updateTicks(binding.ivTicks, msg.status)
+                if (pastelTheme != null) {
+                    binding.cardCall.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    content.background = AppThemeHelper.makeOutgoingBubbleDrawable(pastelTheme, density)
+                    binding.tvCallTitle.setTextColor(pastelTheme.outgoingText)
+                    binding.tvCallMeta.setTextColor(pastelTheme.textMuted)
+                } else {
+                    binding.cardCall.setCardBackgroundColor(ContextCompat.getColor(ctx, R.color.bubble_sent))
+                    content.background = null
+                }
+            } else {
+                params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                params.endToEnd = ConstraintLayout.LayoutParams.UNSET
+                binding.ivTicks.visibility = View.GONE
+                if (pastelTheme != null) {
+                    binding.cardCall.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    content.background = AppThemeHelper.makeIncomingBubbleDrawable(pastelTheme, density)
+                    binding.tvCallTitle.setTextColor(pastelTheme.incomingText)
+                    binding.tvCallMeta.setTextColor(pastelTheme.textMuted)
+                } else {
+                    binding.cardCall.setCardBackgroundColor(ContextCompat.getColor(ctx, R.color.bubble_received))
+                    content.background = null
+                }
+            }
+            binding.cardCall.layoutParams = params
+
+            val summary = msg.messageText?.takeIf { it.isNotEmpty() } ?: "Voice call"
+            val isVideo = summary.contains("video", ignoreCase = true)
+            val isMissedOrDeclined = summary.contains("missed", ignoreCase = true) ||
+                summary.contains("declined", ignoreCase = true) ||
+                summary.contains("no answer", ignoreCase = true)
+
+            binding.tvCallTitle.text = summary
+            binding.tvCallMeta.text = formatTimestamp(msg.createdAt)
+            binding.ivCallTypeIcon.setImageResource(if (isVideo) R.drawable.ic_video_call else R.drawable.ic_call)
+            binding.ivCallTypeIcon.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                android.graphics.Color.parseColor(if (isMissedOrDeclined) "#FCA5A5" else "#86EFAC")
+            )
+            binding.ivCallTypeIcon.setColorFilter(android.graphics.Color.parseColor("#111111"))
+
+            binding.cardCall.setOnClickListener { onCallClicked(msg) }
         }
     }
 }

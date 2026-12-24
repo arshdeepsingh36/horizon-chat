@@ -425,6 +425,16 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
                 if (msg.senderId == currentUserId && !msg.deletedForEveryone && msg.attachmentType == "NONE" && !msg.messageText.isNullOrEmpty()) {
                     setEditMessage(msg)
                 }
+            },
+            onCallClicked = { callMsg ->
+                val isVid = callMsg.messageText?.contains("video", ignoreCase = true) == true
+                CallActivity.launchOutgoing(
+                    context = this,
+                    targetUserId = targetUserId,
+                    targetName = targetDisplayName,
+                    targetAvatar = targetAvatarUrl,
+                    isVideo = isVid
+                )
             }
         )
         binding.rvChatMessages.adapter = adapter

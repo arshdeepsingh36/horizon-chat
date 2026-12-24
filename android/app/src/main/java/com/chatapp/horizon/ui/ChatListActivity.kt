@@ -136,6 +136,10 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
             binding.btnAdminDashboard.visibility = View.GONE
         }
 
+        binding.btnCallLog.setOnClickListener {
+            startActivity(Intent(this, CallLogActivity::class.java))
+        }
+
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, ProfileActivity::class.java))
         }

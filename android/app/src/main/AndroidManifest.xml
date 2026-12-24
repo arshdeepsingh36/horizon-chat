@@ -93,6 +93,13 @@
             android:name="com.chatapp.horizon.ui.CallActivity"
             android:exported="false"
             android:launchMode="singleTop"
+            android:supportsPictureInPicture="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name="com.chatapp.horizon.ui.CallLogActivity"
+            android:exported="false"
             android:screenOrientation="portrait" />
 
     </application>
