@@ -753,11 +753,16 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             val myId = prefs.getInt("user_id", -1)
             if (myId > 0) {
                 val summary = CallLogHelper.buildChatCallSummary(isVideoCall, outcome, callSeconds)
-                MessageDispatchManager.sendMessage(
-                    senderId = myId,
+                MessageDispatchManager.enqueueMessage(
+                    currentUserId = myId,
                     recipientId = targetUserId,
                     text = summary,
-                    attachmentType = "CALL"
+                    attachmentType = "CALL",
+                    attachmentUrl = null,
+                    thumbnailBlur = null,
+                    fileSizeBytes = 0L,
+                    isViewOnce = false,
+                    replyToId = null
                 )
             }
         }
