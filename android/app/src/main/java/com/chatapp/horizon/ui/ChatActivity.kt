@@ -83,6 +83,7 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
     private var serverUrl: String = ApiClient.BASE_URL.trimEnd('/')
 
     private var isLoadingOlder = false
+    private var activeCallBannerHelper: com.chatapp.horizon.utils.ActiveCallBannerHelper? = null
     private var isViewOnceActive = false
     private val cachedMessageList = mutableListOf<ChatMessage>()
     private var activeQuotedMessage: ChatMessage? = null
@@ -223,6 +224,14 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
         MessageDispatchManager.setIncomingCallLauncher { invite ->
             runOnUiThread { CallActivity.launchIncoming(this, invite) }
         }
+        if (activeCallBannerHelper == null) {
+            activeCallBannerHelper = com.chatapp.horizon.utils.ActiveCallBannerHelper(
+                this,
+                binding.bannerActiveCall,
+                binding.tvActiveCallBanner
+            )
+        }
+        activeCallBannerHelper?.start()
         if (authToken.isNotEmpty()) {
             MessageDispatchManager.emitBatchRead(targetUserId)
             silentSyncRecentMessages()
@@ -300,6 +309,7 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
 
     override fun onPause() {
         super.onPause()
+        activeCallBannerHelper?.stop()
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -329,7 +339,30 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
         binding.tvRecipientAvatarInitials.setOnClickListener(openProfileListener)
         binding.tvRecipientName.setOnClickListener(openProfileListener)
         binding.tvPresence.setOnClickListener(openProfileListener)
-        binding.btnInfoProfile.setOnClickListener(openProfileListener)
+        binding.btnChatMore.setOnClickListener { anchor ->
+            val popup = PopupMenu(this, anchor)
+            popup.menu.add(0, 1, 0, "View Contact")
+            popup.menu.add(0, 2, 1, "Search in Chat")
+            popup.menu.add(0, 3, 2, "Themes & Wallpaper")
+            popup.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> openProfileListener.onClick(anchor)
+                    2 -> {
+                        if (binding.layoutInChatSearch.visibility == View.VISIBLE) {
+                            binding.layoutInChatSearch.visibility = View.GONE
+                            binding.etSearchInChat.setText("")
+                            adapter.setMessages(cachedMessageList)
+                        } else {
+                            binding.layoutInChatSearch.visibility = View.VISIBLE
+                            binding.etSearchInChat.requestFocus()
+                        }
+                    }
+                    3 -> startActivity(Intent(this, ThemePickerActivity::class.java))
+                }
+                true
+            }
+            popup.show()
+        }
 
         binding.btnVoiceCall.setOnClickListener {
             CallActivity.launchOutgoing(
@@ -369,18 +402,6 @@ class ChatActivity : AppCompatActivity(), MessageDispatchManager.MessageEventLis
                 if (index != -1) {
                     binding.rvChatMessages.smoothScrollToPosition(index)
                 }
-            }
-        }
-
-        // Toolbar In-Chat Search Button Toggle
-        binding.btnSearchChat.setOnClickListener {
-            if (binding.layoutInChatSearch.visibility == View.VISIBLE) {
-                binding.layoutInChatSearch.visibility = View.GONE
-                binding.etSearchInChat.setText("")
-                adapter.setMessages(cachedMessageList)
-            } else {
-                binding.layoutInChatSearch.visibility = View.VISIBLE
-                binding.etSearchInChat.requestFocus()
             }
         }
 

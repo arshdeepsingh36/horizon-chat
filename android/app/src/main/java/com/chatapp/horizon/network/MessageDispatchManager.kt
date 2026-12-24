@@ -17,6 +17,10 @@ object MessageDispatchManager {
     private val callListeners = CopyOnWriteArrayList<CallEventListener>()
     private var incomingCallLauncher: ((JSONObject) -> Unit)? = null
     @Volatile var isInActiveCall: Boolean = false
+    @Volatile var isCallMinimized: Boolean = false
+    @Volatile var activeCallPartnerName: String = ""
+    @Volatile var activeCallIsVideo: Boolean = false
+    @Volatile var activeCallConnectedAtMs: Long = 0L
 
     interface CallEventListener {
         fun onCallAccepted(data: JSONObject) {}
@@ -27,6 +31,8 @@ object MessageDispatchManager {
         fun onCallEnded(data: JSONObject) {}
         fun onCallBusy(data: JSONObject) {}
         fun onCallUnavailable(data: JSONObject) {}
+        fun onCallVideoRequest(data: JSONObject) {}
+        fun onCallVideoState(data: JSONObject) {}
     }
 
     fun addCallListener(listener: CallEventListener) {
@@ -332,6 +338,14 @@ object MessageDispatchManager {
                 on("call_unavailable") { args ->
                     val data = args.firstOrNull() as? JSONObject ?: return@on
                     callListeners.forEach { it.onCallUnavailable(data) }
+                }
+                on("call_video_request") { args ->
+                    val data = args.firstOrNull() as? JSONObject ?: return@on
+                    callListeners.forEach { it.onCallVideoRequest(data) }
+                }
+                on("call_video_state") { args ->
+                    val data = args.firstOrNull() as? JSONObject ?: return@on
+                    callListeners.forEach { it.onCallVideoState(data) }
                 }
 
                 on("user_typing") { args ->

@@ -5,6 +5,34 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_gradient_canvas">
 
+    <!-- WhatsApp-style Top Active Call Return Bar -->
+    <LinearLayout
+        android:id="@+id/bannerActiveCall"
+        android:layout_width="0dp"
+        android:layout_height="36dp"
+        android:background="#86EFAC"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:visibility="gone"
+        android:clickable="true"
+        android:focusable="true"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <TextView
+            android:id="@+id/tvActiveCallBanner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Tap to return to call"
+            android:textColor="#111111"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+    </LinearLayout>
+
     <!-- Top Bar -->
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/chatToolbar"
@@ -13,7 +41,7 @@
         android:background="@color/surface"
         app:contentInsetStart="0dp"
         app:contentInsetEnd="0dp"
-        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/bannerActiveCall"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
@@ -114,9 +142,9 @@
             <!-- Action: Voice Call -->
             <ImageView
                 android:id="@+id/btnVoiceCall"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:padding="7dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_call"
                 android:background="@drawable/bg_mate_icon_btn"
                 app:tint="@color/text_primary"
@@ -127,10 +155,10 @@
             <!-- Action: Video Call -->
             <ImageView
                 android:id="@+id/btnVideoCall"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginStart="4dp"
-                android:padding="7dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_video_call"
                 android:background="@drawable/bg_mate_icon_btn"
                 app:tint="@color/text_primary"
@@ -138,27 +166,19 @@
                 android:focusable="true"
                 android:contentDescription="Video Call" />
 
-            <!-- Action: Search in Conversation -->
+            <!-- Action: Overflow Menu (3-dot) -->
             <ImageView
-                android:id="@+id/btnSearchChat"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginStart="4dp"
-                android:padding="7dp"
-                android:src="@drawable/ic_search"
+                android:id="@+id/btnChatMore"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:padding="8dp"
+                android:src="@drawable/ic_more_vert"
                 android:background="@drawable/bg_mate_icon_btn"
-                app:tint="@color/text_primary" />
-
-            <!-- Action: View Full Contact Profile -->
-            <ImageView
-                android:id="@+id/btnInfoProfile"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginStart="4dp"
-                android:padding="7dp"
-                android:src="@drawable/ic_info"
-                android:background="@drawable/bg_mate_icon_btn"
-                app:tint="@color/text_primary" />
+                app:tint="@color/text_primary"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="More options" />
 
         </LinearLayout>
 

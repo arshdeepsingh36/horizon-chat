@@ -96,10 +96,13 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
     private var isMuted = false
     private var isSpeakerOn = false
     private var isVideoEnabled = false
+    private var isRemoteVideoEnabled = false
     private var isCallConnected = false
     private var isSwappedViews = false
+    private var isFrontCamera = true
     private var hasLoggedCall = false
     private var callOutcomeDirection: String? = null
+    private var pendingCameraSwitchNotify = false
 
     private var eglBase: EglBase? = null
     private var factory: PeerConnectionFactory? = null
@@ -126,6 +129,16 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             val secs = callSeconds % 60
             binding.tvCallStatus.text = String.format(Locale.US, "%02d:%02d", mins, secs)
             timerHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    private val cameraSwitchPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            enableLocalVideoMidCall(sendRequestToPeer = pendingCameraSwitchNotify)
+        } else {
+            Toast.makeText(this, "Camera permission is required for video", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -156,7 +169,12 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         isVideoCall = intent.getBooleanExtra(EXTRA_IS_VIDEO, false)
         isIncoming = intent.getBooleanExtra(EXTRA_IS_INCOMING, false)
         isVideoEnabled = isVideoCall
+        isRemoteVideoEnabled = isVideoCall
         isSpeakerOn = isVideoCall
+
+        MessageDispatchManager.activeCallPartnerName = targetName
+        MessageDispatchManager.activeCallIsVideo = isVideoCall
+        MessageDispatchManager.isCallMinimized = false
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -193,6 +211,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
     }
 
     private fun minimizeOrEnterPip() {
+        MessageDispatchManager.isCallMinimized = true
         if (isVideoCall && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         ) {
@@ -221,7 +240,6 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         val uiVis = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
         binding.layoutCallHeader.visibility = uiVis
-        binding.viewTopScrim.visibility = uiVis
         binding.btnMinimizeCall.visibility = uiVis
         binding.layoutActiveControls.visibility = uiVis
         if (isInPictureInPictureMode) {
@@ -272,6 +290,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
 
     override fun onResume() {
         super.onResume()
+        MessageDispatchManager.isCallMinimized = false
         cancelOngoingCallNotification()
     }
 
@@ -280,14 +299,14 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         val density = resources.displayMetrics.density
         binding.rootCall.background = AppThemeHelper.makeCanvasDrawable(theme)
         binding.layoutActiveControls.background = GradientDrawable().apply {
-            setColor(Color.parseColor(if (theme.isDark) "#E618181B" else "#EBFFFFFF"))
+            setColor(Color.parseColor(if (theme.isDark) "#7318181B" else "#88FFFFFF"))
             cornerRadius = 999f
-            setStroke((1f * density).toInt().coerceAtLeast(1), theme.border)
+            setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor("#33FFFFFF"))
         }
         binding.layoutIncomingControls.background = GradientDrawable().apply {
-            setColor(Color.parseColor(if (theme.isDark) "#E618181B" else "#EBFFFFFF"))
+            setColor(Color.parseColor(if (theme.isDark) "#7318181B" else "#88FFFFFF"))
             cornerRadius = 28f * density
-            setStroke((1f * density).toInt().coerceAtLeast(1), theme.border)
+            setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor("#33FFFFFF"))
         }
 
         binding.tvCallPartnerName.text = targetName
@@ -308,9 +327,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             minimizeOrEnterPip()
         }
 
-        binding.cardLocalVideo.setOnClickListener {
-            swapLocalAndRemoteVideo()
-        }
+        setupDraggablePipCard()
 
         binding.btnAcceptCall.setOnClickListener {
             stopRingtone()
@@ -356,25 +373,196 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         }
 
         binding.btnSwitchCamera.setOnClickListener {
+            isFrontCamera = !isFrontCamera
+            updateMirrorStates()
             videoCapturer?.switchCamera(null)
         }
 
         binding.btnToggleVideo.setOnClickListener {
-            if (localVideoTrack == null && !isVideoEnabled) {
-                Toast.makeText(this, "Video is only available on video calls", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            isVideoEnabled = !isVideoEnabled
-            localVideoTrack?.setEnabled(isVideoEnabled)
-            binding.cardLocalVideo.visibility = if (isVideoEnabled) View.VISIBLE else View.GONE
-            binding.btnSwitchCamera.visibility = if (isVideoEnabled) View.VISIBLE else View.GONE
-            updateVideoButtonUI()
+            toggleLocalVideoMidCall()
         }
+    }
+
+    private fun toggleLocalVideoMidCall() {
+        if (isVideoEnabled) {
+            isVideoEnabled = false
+            localVideoTrack?.setEnabled(false)
+            MessageDispatchManager.emitCallEvent("call_video_state", JSONObject().apply {
+                put("targetUserId", targetUserId)
+                put("videoEnabled", false)
+            })
+            refreshCallVideoLayout()
+        } else {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                pendingCameraSwitchNotify = !isRemoteVideoEnabled
+                cameraSwitchPermissionLauncher.launch(Manifest.permission.CAMERA)
+            } else {
+                enableLocalVideoMidCall(sendRequestToPeer = !isRemoteVideoEnabled)
+            }
+        }
+    }
+
+    private fun enableLocalVideoMidCall(sendRequestToPeer: Boolean) {
+        initWebRtc()
+        if (localVideoTrack == null) {
+            val enumerator = Camera2Enumerator(this)
+            val camName = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
+                ?: enumerator.deviceNames.firstOrNull()
+            if (camName != null && factory != null && eglBase != null) {
+                videoCapturer = enumerator.createCapturer(camName, null)
+                surfaceTextureHelper = SurfaceTextureHelper.create("CaptureThread", eglBase!!.eglBaseContext)
+                val videoSource = factory!!.createVideoSource(videoCapturer!!.isScreencast)
+                videoCapturer!!.initialize(surfaceTextureHelper, applicationContext, videoSource.capturerObserver)
+                videoCapturer!!.startCapture(480, 360, 15)
+
+                localVideoTrack = factory!!.createVideoTrack("ARDAMSv0", videoSource)
+                localVideoTrack?.let { track ->
+                    val sender = peerConnection?.addTrack(track, listOf("ARDAMS"))
+                    capSenderBitrate(sender, 380_000)
+                }
+                if (isCallConnected) {
+                    createAndSendOffer()
+                }
+            }
+        } else {
+            localVideoTrack?.setEnabled(true)
+        }
+
+        isVideoEnabled = true
+        isVideoCall = true
+        MessageDispatchManager.activeCallIsVideo = true
+        MessageDispatchManager.emitCallEvent("call_video_state", JSONObject().apply {
+            put("targetUserId", targetUserId)
+            put("videoEnabled", true)
+        })
+        if (sendRequestToPeer && isCallConnected) {
+            val prefs = getSharedPreferences("horizon_prefs", Context.MODE_PRIVATE)
+            val myName = prefs.getString("username", "User") ?: "User"
+            MessageDispatchManager.emitCallEvent("call_video_request", JSONObject().apply {
+                put("targetUserId", targetUserId)
+                put("callerName", myName)
+            })
+        }
+        refreshCallVideoLayout()
+    }
+
+    private fun refreshCallVideoLayout() {
+        val anyVideo = isVideoEnabled || isRemoteVideoEnabled
+        isVideoCall = anyVideo
+        MessageDispatchManager.activeCallIsVideo = anyVideo
+
+        localVideoTrack?.removeSink(binding.localVideoView)
+        localVideoTrack?.removeSink(binding.remoteVideoView)
+        remoteVideoTrack?.removeSink(binding.remoteVideoView)
+        remoteVideoTrack?.removeSink(binding.localVideoView)
+
+        if (!anyVideo) {
+            isSwappedViews = false
+            binding.remoteVideoView.visibility = View.GONE
+            binding.cardLocalVideo.visibility = View.GONE
+            binding.layoutVoiceAvatar.visibility = View.VISIBLE
+            binding.btnSwitchCamera.visibility = View.GONE
+        } else {
+            if (isSwappedViews) {
+                if (isVideoEnabled && localVideoTrack != null) {
+                    binding.remoteVideoView.visibility = View.VISIBLE
+                    binding.layoutVoiceAvatar.visibility = View.GONE
+                    localVideoTrack?.addSink(binding.remoteVideoView)
+                } else {
+                    binding.remoteVideoView.visibility = View.GONE
+                    binding.layoutVoiceAvatar.visibility = View.VISIBLE
+                }
+                if (isRemoteVideoEnabled && remoteVideoTrack != null) {
+                    binding.cardLocalVideo.visibility = View.VISIBLE
+                    remoteVideoTrack?.addSink(binding.localVideoView)
+                } else {
+                    binding.cardLocalVideo.visibility = View.GONE
+                }
+            } else {
+                if (isRemoteVideoEnabled && remoteVideoTrack != null) {
+                    binding.remoteVideoView.visibility = View.VISIBLE
+                    binding.layoutVoiceAvatar.visibility = View.GONE
+                    remoteVideoTrack?.addSink(binding.remoteVideoView)
+                } else {
+                    binding.remoteVideoView.visibility = View.GONE
+                    binding.layoutVoiceAvatar.visibility = View.VISIBLE
+                }
+                if (isVideoEnabled && localVideoTrack != null) {
+                    binding.cardLocalVideo.visibility = View.VISIBLE
+                    localVideoTrack?.addSink(binding.localVideoView)
+                } else {
+                    binding.cardLocalVideo.visibility = View.GONE
+                }
+            }
+            binding.btnSwitchCamera.visibility = if (isVideoEnabled) View.VISIBLE else View.GONE
+        }
+        updateMirrorStates()
+        updateVideoButtonUI()
+    }
+
+    private fun setupDraggablePipCard() {
+        val density = resources.displayMetrics.density
+        val slop = 10f * density
+        var dX = 0f
+        var dY = 0f
+        var downX = 0f
+        var downY = 0f
+        var isDragging = false
+
+        binding.cardLocalVideo.setOnTouchListener { v, event ->
+            val parent = v.parent as? View ?: return@setOnTouchListener false
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    dX = v.x - event.rawX
+                    dY = v.y - event.rawY
+                    downX = event.rawX
+                    downY = event.rawY
+                    isDragging = false
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dist = kotlin.math.hypot((event.rawX - downX).toDouble(), (event.rawY - downY).toDouble())
+                    if (dist > slop) isDragging = true
+                    if (isDragging) {
+                        val minX = 12f * density
+                        val maxX = (parent.width - v.width - 12f * density).coerceAtLeast(minX)
+                        val minY = (binding.layoutCallHeader.bottom + 12f * density)
+                        val maxY = (binding.layoutActiveControls.top - v.height - 14f * density).coerceAtLeast(minY)
+                        v.x = (event.rawX + dX).coerceIn(minX, maxX)
+                        v.y = (event.rawY + dY).coerceIn(minY, maxY)
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    if (!isDragging) {
+                        swapLocalAndRemoteVideo()
+                    } else {
+                        val minX = 16f * density
+                        val maxX = (parent.width - v.width - 16f * density).coerceAtLeast(minX)
+                        val minY = (binding.layoutCallHeader.bottom + 14f * density)
+                        val maxY = (binding.layoutActiveControls.top - v.height - 16f * density).coerceAtLeast(minY)
+                        val targetX = if (v.x + v.width / 2f < parent.width / 2f) minX else maxX
+                        val targetY = if (v.y + v.height / 2f < (minY + maxY) / 2f) minY else maxY
+                        v.animate().x(targetX).y(targetY).setDuration(180).start()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun updateMirrorStates() {
+        try {
+            binding.localVideoView.setMirror(if (!isSwappedViews) isFrontCamera else false)
+            binding.remoteVideoView.setMirror(if (isSwappedViews) isFrontCamera else false)
+        } catch (_: Exception) {}
     }
 
     private fun swapLocalAndRemoteVideo() {
         val local = localVideoTrack ?: return
         isSwappedViews = !isSwappedViews
+        updateMirrorStates()
         local.removeSink(binding.localVideoView)
         local.removeSink(binding.remoteVideoView)
         remoteVideoTrack?.removeSink(binding.remoteVideoView)
@@ -472,13 +660,12 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             .setVideoDecoderFactory(decoderFactory)
             .createPeerConnectionFactory()
 
-        // Un-mirrored preview so user's camera matches natural orientation
+        // Mirror front-facing selfie preview naturally; un-mirror rear camera and remote
         binding.localVideoView.init(eglBase!!.eglBaseContext, null)
-        binding.localVideoView.setMirror(false)
         binding.localVideoView.setZOrderMediaOverlay(true)
 
         binding.remoteVideoView.init(eglBase!!.eglBaseContext, null)
-        binding.remoteVideoView.setMirror(false)
+        updateMirrorStates()
 
         val audioConstraints = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
@@ -531,14 +718,9 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
                 val track = transceiver?.receiver?.track()
                 if (track is VideoTrack) {
                     remoteVideoTrack = track
+                    isRemoteVideoEnabled = true
                     runOnUiThread {
-                        binding.remoteVideoView.visibility = View.VISIBLE
-                        binding.layoutVoiceAvatar.visibility = View.GONE
-                        if (isSwappedViews) {
-                            track.addSink(binding.localVideoView)
-                        } else {
-                            track.addSink(binding.remoteVideoView)
-                        }
+                        refreshCallVideoLayout()
                     }
                 }
             }
@@ -551,6 +733,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
                             if (!isCallConnected) {
                                 isCallConnected = true
                                 callSeconds = 0
+                                MessageDispatchManager.activeCallConnectedAtMs = System.currentTimeMillis()
                                 binding.tvCallStatus.text = "00:00"
                                 timerHandler.postDelayed(timerRunnable, 1000L)
                             }
@@ -601,7 +784,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
     private fun createAndSendOffer() {
         val constraints = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
-            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", if (isVideoCall) "true" else "false"))
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
         }
         peerConnection?.createOffer(object : SimpleSdpObserver() {
             override fun onCreateSuccess(sdp: SessionDescription) {
@@ -703,6 +886,33 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         }
     }
 
+    override fun onCallVideoRequest(data: JSONObject) {
+        runOnUiThread {
+            if (isVideoEnabled || isFinishing || isDestroyed) return@runOnUiThread
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Switch to Video Call?")
+                .setMessage("$targetName turned on their camera. Turn on your camera too?")
+                .setPositiveButton("Turn On Camera") { _, _ ->
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                        pendingCameraSwitchNotify = false
+                        cameraSwitchPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    } else {
+                        enableLocalVideoMidCall(sendRequestToPeer = false)
+                    }
+                }
+                .setNegativeButton("Keep Off", null)
+                .show()
+        }
+    }
+
+    override fun onCallVideoState(data: JSONObject) {
+        val remoteOn = data.optBoolean("videoEnabled", false)
+        runOnUiThread {
+            isRemoteVideoEnabled = remoteOn
+            refreshCallVideoLayout()
+        }
+    }
+
     private fun flushPendingIce() {
         pendingRemoteIce.forEach { peerConnection?.addIceCandidate(it) }
         pendingRemoteIce.clear()
@@ -786,6 +996,9 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
         timerHandler.removeCallbacks(timerRunnable)
         MessageDispatchManager.removeCallListener(this)
         MessageDispatchManager.isInActiveCall = false
+        MessageDispatchManager.isCallMinimized = false
+        MessageDispatchManager.activeCallConnectedAtMs = 0L
+        MessageDispatchManager.activeCallPartnerName = ""
 
         try { videoCapturer?.stopCapture() } catch (_: Exception) {}
         try { videoCapturer?.dispose() } catch (_: Exception) {}

@@ -10,6 +10,31 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
+        <!-- WhatsApp-style Top Active Call Return Bar -->
+        <LinearLayout
+            android:id="@+id/bannerActiveCall"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:background="#86EFAC"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:visibility="gone"
+            android:clickable="true"
+            android:focusable="true">
+
+            <TextView
+                android:id="@+id/tvActiveCallBanner"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Tap to return to call"
+                android:textColor="#111111"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </LinearLayout>
+
         <!-- Mate Top Header -->
         <RelativeLayout
             android:layout_width="match_parent"
@@ -36,29 +61,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_centerInParent="true"
-                android:layout_marginStart="52dp"
-                android:layout_marginEnd="100dp"
+                android:layout_marginHorizontal="52dp"
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:text="Good morning!"
                 android:textColor="@color/text_primary"
                 android:textSize="17sp"
                 android:textStyle="bold" />
-
-            <ImageView
-                android:id="@+id/btnCallLog"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_toStartOf="@id/btnSettings"
-                android:layout_centerVertical="true"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_mate_icon_btn"
-                android:src="@drawable/ic_call"
-                app:tint="@color/text_primary"
-                android:padding="10dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:contentDescription="Call History" />
 
             <ImageView
                 android:id="@+id/btnSettings"
@@ -169,6 +178,20 @@
                 android:clickable="true"
                 android:focusable="true" />
 
+            <TextView
+                android:id="@+id/pillFilterCalls"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="8dp"
+                android:gravity="center"
+                android:paddingHorizontal="18dp"
+                android:background="@drawable/bg_mate_pill_inactive"
+                android:text="Calls"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:clickable="true"
+                android:focusable="true" />
+
         </LinearLayout>
 
         <!-- Server Connection / Error Banner -->
@@ -224,6 +247,15 @@
                 android:clipToPadding="false"
                 android:paddingHorizontal="12dp"
                 android:paddingBottom="96dp" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvCallLogs"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingHorizontal="12dp"
+                android:paddingBottom="96dp"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/tvEmptySearch"

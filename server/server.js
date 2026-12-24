@@ -1501,6 +1501,8 @@ io.on('connection', (socket) => {
   socket.on('call_ice', (p) => relayCallEvent('call_ice', p));
   socket.on('call_end', (p) => relayCallEvent('call_end', p));
   socket.on('call_busy', (p) => relayCallEvent('call_busy', p));
+  socket.on('call_video_request', (p) => relayCallEvent('call_video_request', p));
+  socket.on('call_video_state', (p) => relayCallEvent('call_video_state', p));
 
   // Read & Seen Receipt Acknowledgement (mark_read, message_read, mark_seen, message_seen)
   const handleRead = async (payload) => {

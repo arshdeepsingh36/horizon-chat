@@ -9,11 +9,13 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.chatapp.horizon.R
 import com.chatapp.horizon.databinding.ActivityChatListBinding
 import com.chatapp.horizon.models.ChatMessage
@@ -30,6 +32,8 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
 
     private lateinit var binding: ActivityChatListBinding
     private lateinit var adapter: ChatListAdapter
+    private lateinit var callLogsAdapter: HomeCallLogsAdapter
+    private var activeCallBannerHelper: com.chatapp.horizon.utils.ActiveCallBannerHelper? = null
 
     private var authToken: String = ""
     private var currentUserId: Int = 1
@@ -52,6 +56,11 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
         currentUsername = intent.getStringExtra("CURRENT_USERNAME") ?: prefs.getString("username", "User") ?: "User"
 
         setupUI()
+        activeCallBannerHelper = com.chatapp.horizon.utils.ActiveCallBannerHelper(
+            this,
+            binding.bannerActiveCall,
+            binding.tvActiveCallBanner
+        )
         setupSearch()
         initSocketAndQueue()
         loadChats()
@@ -67,17 +76,22 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
         binding.tvAppTitle.text = GreetingHelper.getGreeting(currentUsername)
         binding.tvAppTitle.setTextColor(theme.textPrimary)
         styleFilterPills(currentFilter)
+        if (currentFilter == "calls") {
+            showCallsTab()
+        }
         HorizonNotificationManager.activeChatPartnerId = null
         MessageDispatchManager.setCurrentUser(currentUserId)
         MessageDispatchManager.addListener(this)
         MessageDispatchManager.setIncomingCallLauncher { invite ->
             runOnUiThread { CallActivity.launchIncoming(this, invite) }
         }
+        activeCallBannerHelper?.start()
         loadChats()
     }
 
     override fun onPause() {
         super.onPause()
+        activeCallBannerHelper?.stop()
         MessageDispatchManager.removeListener(this)
     }
 
@@ -87,7 +101,8 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
         val pills = listOf(
             "all" to binding.pillFilterAll,
             "unread" to binding.pillFilterUnread,
-            "online" to binding.pillFilterOnline
+            "online" to binding.pillFilterOnline,
+            "calls" to binding.pillFilterCalls
         )
         pills.forEach { (key, pill) ->
             if (key == filter) {
@@ -121,6 +136,18 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
         binding.rvConversationList.layoutManager = LinearLayoutManager(this)
         binding.rvConversationList.adapter = adapter
 
+        callLogsAdapter = HomeCallLogsAdapter { entry, isVideo ->
+            CallActivity.launchOutgoing(
+                context = this,
+                targetUserId = entry.partnerId,
+                targetName = entry.partnerName,
+                targetAvatar = entry.partnerAvatar,
+                isVideo = isVideo
+            )
+        }
+        binding.rvCallLogs.layoutManager = LinearLayoutManager(this)
+        binding.rvCallLogs.adapter = callLogsAdapter
+
         val prefs = getSharedPreferences("horizon_prefs", Context.MODE_PRIVATE)
         val isAdmin = intent.getBooleanExtra("IS_ADMIN", false) || prefs.getBoolean("is_admin", false)
         if (isAdmin) {
@@ -136,10 +163,6 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
             binding.btnAdminDashboard.visibility = View.GONE
         }
 
-        binding.btnCallLog.setOnClickListener {
-            startActivity(Intent(this, CallLogActivity::class.java))
-        }
-
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, ProfileActivity::class.java))
         }
@@ -147,6 +170,15 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
         fun applyFilter(filter: String) {
             currentFilter = filter
             styleFilterPills(filter)
+
+            if (filter == "calls") {
+                showCallsTab()
+                return
+            }
+
+            binding.rvCallLogs.visibility = View.GONE
+            binding.rvConversationList.visibility = View.VISIBLE
+            binding.tvEmptySearch.text = "No conversations or users found"
 
             val filtered = when (filter) {
                 "unread" -> cachedConversations.filter { it.unreadCount > 0 }
@@ -164,6 +196,7 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
         binding.pillFilterAll.setOnClickListener { applyFilter("all") }
         binding.pillFilterUnread.setOnClickListener { applyFilter("unread") }
         binding.pillFilterOnline.setOnClickListener { applyFilter("online") }
+        binding.pillFilterCalls.setOnClickListener { applyFilter("calls") }
         binding.btnRetryConnection.setOnClickListener { loadChats() }
     }
 
@@ -448,5 +481,88 @@ class ChatListActivity : AppCompatActivity(), MessageDispatchManager.MessageEven
     override fun onDestroy() {
         super.onDestroy()
         MessageDispatchManager.removeListener(this)
+    }
+
+    private fun showCallsTab() {
+        binding.rvConversationList.visibility = View.GONE
+        binding.rvCallLogs.visibility = View.VISIBLE
+        val logs = com.chatapp.horizon.utils.CallLogHelper.getLogs(this)
+        callLogsAdapter.theme = AppThemeHelper.getTheme(this)
+        callLogsAdapter.submitList(logs)
+        binding.tvEmptySearch.text = "No recent calls yet"
+        binding.tvEmptySearch.visibility = if (logs.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private class HomeCallLogsAdapter(
+        private val onCallBack: (com.chatapp.horizon.utils.CallLogEntry, Boolean) -> Unit
+    ) : RecyclerView.Adapter<HomeCallLogsAdapter.VH>() {
+
+        private val items = mutableListOf<com.chatapp.horizon.utils.CallLogEntry>()
+        var theme: com.chatapp.horizon.utils.PastelTheme? = null
+        private val dateFmt = java.text.SimpleDateFormat("MMM d, hh:mm a", java.util.Locale.getDefault())
+
+        fun submitList(list: List<com.chatapp.horizon.utils.CallLogEntry>) {
+            items.clear()
+            items.addAll(list)
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val b = com.chatapp.horizon.databinding.ItemCallLogBinding.inflate(
+                android.view.LayoutInflater.from(parent.context), parent, false
+            )
+            return VH(b)
+        }
+
+        override fun getItemCount(): Int = items.size
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            holder.bind(items[position], theme, dateFmt, onCallBack)
+        }
+
+        class VH(private val b: com.chatapp.horizon.databinding.ItemCallLogBinding) : RecyclerView.ViewHolder(b.root) {
+            fun bind(
+                entry: com.chatapp.horizon.utils.CallLogEntry,
+                theme: com.chatapp.horizon.utils.PastelTheme?,
+                dateFmt: java.text.SimpleDateFormat,
+                onCallBack: (com.chatapp.horizon.utils.CallLogEntry, Boolean) -> Unit
+            ) {
+                val density = itemView.resources.displayMetrics.density
+                theme?.let {
+                    b.cardCallLogRow.background = AppThemeHelper.makeCardDrawable(it, density, 16f)
+                    b.tvLogName.setTextColor(it.textPrimary)
+                }
+                b.tvLogName.text = entry.partnerName
+                b.tvLogInitials.text = entry.partnerName.take(1).uppercase()
+                if (!entry.partnerAvatar.isNullOrEmpty()) {
+                    val url = if (entry.partnerAvatar.startsWith("http")) entry.partnerAvatar
+                    else "${ApiClient.BASE_URL.trimEnd('/')}/${entry.partnerAvatar.trimStart('/')}"
+                    b.ivLogAvatar.visibility = View.VISIBLE
+                    b.tvLogInitials.visibility = View.GONE
+                    com.bumptech.glide.Glide.with(itemView.context).load(url).into(b.ivLogAvatar)
+                } else {
+                    b.ivLogAvatar.visibility = View.GONE
+                    b.tvLogInitials.visibility = View.VISIBLE
+                }
+
+                val dirLabel = when (entry.direction) {
+                    "INCOMING" -> "Incoming"
+                    "MISSED" -> "Missed"
+                    "DECLINED" -> "Declined"
+                    else -> "Outgoing"
+                }
+                val kindLabel = if (entry.isVideo) "Video" else "Voice"
+                val durLabel = if (entry.durationSec > 0) " • ${com.chatapp.horizon.utils.CallLogHelper.formatDuration(entry.durationSec)}" else ""
+                val timeLabel = if (entry.timestampMs > 0) " • ${dateFmt.format(java.util.Date(entry.timestampMs))}" else ""
+                b.tvLogDetails.text = "$dirLabel $kindLabel$durLabel$timeLabel"
+                val isMissed = entry.direction == "MISSED" || entry.direction == "DECLINED"
+                b.tvLogDetails.setTextColor(
+                    if (isMissed) android.graphics.Color.parseColor("#F87171")
+                    else (theme?.textMuted ?: android.graphics.Color.parseColor("#8E95A8"))
+                )
+                b.btnCallbackVoice.setOnClickListener { onCallBack(entry, false) }
+                b.btnCallbackVideo.setOnClickListener { onCallBack(entry, true) }
+            }
+        }
     }
 }

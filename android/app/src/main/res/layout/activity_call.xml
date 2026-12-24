@@ -17,80 +17,65 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
-    <!-- Top Scrim -->
-    <View
-        android:id="@+id/viewTopScrim"
-        android:layout_width="0dp"
-        android:layout_height="160dp"
-        android:background="#55000000"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
-
-    <!-- Top-Left Minimize / PiP Button -->
-    <ImageView
-        android:id="@+id/btnMinimizeCall"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="16dp"
-        android:layout_marginTop="44dp"
-        android:background="@drawable/bg_mate_icon_btn"
-        android:backgroundTint="#40FFFFFF"
-        android:padding="10dp"
-        android:src="@drawable/ic_arrow_back"
-        app:tint="#FFFFFF"
-        android:clickable="true"
-        android:focusable="true"
-        android:contentDescription="Minimize Call"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintStart_toStartOf="parent" />
-
-    <!-- Top Partner Info -->
+    <!-- Top-Left Back Icon (No BG) + Partner Name & Status -->
     <LinearLayout
         android:id="@+id/layoutCallHeader"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="44dp"
-        android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:paddingHorizontal="64dp"
+        android:layout_marginTop="40dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
-        <TextView
-            android:id="@+id/tvCallPartnerName"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Partner"
-            android:textColor="#FFFFFF"
-            android:textSize="22sp"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:ellipsize="end" />
+        <ImageView
+            android:id="@+id/btnMinimizeCall"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:padding="6dp"
+            android:src="@drawable/ic_arrow_back"
+            app:tint="#FFFFFF"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="Minimize Call" />
 
-        <TextView
-            android:id="@+id/tvCallStatus"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Calling..."
-            android:textColor="#E4E4E7"
-            android:textSize="13sp" />
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tvLowDataBadge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_mate_pill_inactive"
-            android:backgroundTint="#2BFFFFFF"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="3dp"
-            android:text="Low Data • Encrypted"
-            android:textColor="#86EFAC"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            <TextView
+                android:id="@+id/tvCallPartnerName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Partner"
+                android:textColor="#FFFFFF"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:shadowColor="#66000000"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/tvCallStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:text="Calling..."
+                android:textColor="#E4E4E7"
+                android:textSize="13sp"
+                android:shadowColor="#66000000"
+                android:shadowDy="1"
+                android:shadowRadius="4" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Center Avatar for Voice Call / Ringing -->
@@ -122,7 +107,7 @@
             android:textStyle="bold" />
     </FrameLayout>
 
-    <!-- Corner PiP Video Preview (Tap to Swap Fullscreen) -->
+    <!-- Draggable Corner PiP Video Preview (Drag to any corner, Tap to Swap Fullscreen) -->
     <androidx.cardview.widget.CardView
         android:id="@+id/cardLocalVideo"
         android:layout_width="106dp"
@@ -152,7 +137,7 @@
         android:layout_marginHorizontal="28dp"
         android:layout_marginBottom="44dp"
         android:background="@drawable/bg_mate_composer_pill"
-        android:backgroundTint="#E618181B"
+        android:backgroundTint="#7318181B"
         android:gravity="center"
         android:orientation="horizontal"
         android:paddingVertical="16dp"
@@ -221,7 +206,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Active Call Mate Pill Dock -->
+    <!-- Active Call Faded Mate Pill Dock -->
     <LinearLayout
         android:id="@+id/layoutActiveControls"
         android:layout_width="0dp"
@@ -229,7 +214,7 @@
         android:layout_marginHorizontal="16dp"
         android:layout_marginBottom="32dp"
         android:background="@drawable/bg_mate_composer_pill"
-        android:backgroundTint="#E618181B"
+        android:backgroundTint="#7318181B"
         android:gravity="center"
         android:orientation="horizontal"
         android:paddingVertical="10dp"
