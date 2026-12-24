@@ -1,6 +1,6 @@
 {
   "name": "horizon-chat",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Horizon Chat — Native Android & Cloud-Synced Real-Time Messenger",
   "scripts": {
     "start": "concurrently \"npm run server\" \"npm run client\"",

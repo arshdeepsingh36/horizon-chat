@@ -59,6 +59,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             isVideo: Boolean
         ) {
             val intent = Intent(context, CallActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                 putExtra(EXTRA_TARGET_USER_ID, targetUserId)
                 putExtra(EXTRA_TARGET_NAME, targetName)
                 putExtra(EXTRA_TARGET_AVATAR, targetAvatar)
@@ -75,7 +76,7 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             val callerAvatar = invitePayload.optString("callerAvatar", "")
             val isVideo = invitePayload.optBoolean("isVideo", false)
             val intent = Intent(context, CallActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                 putExtra(EXTRA_TARGET_USER_ID, fromId)
                 putExtra(EXTRA_TARGET_NAME, callerName)
                 putExtra(EXTRA_TARGET_AVATAR, callerAvatar)
@@ -286,6 +287,12 @@ class CallActivity : AppCompatActivity(), MessageDispatchManager.CallEventListen
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(ONGOING_CALL_NOTIF_ID)
         } catch (_: Exception) {}
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        MessageDispatchManager.isCallMinimized = false
+        cancelOngoingCallNotification()
     }
 
     override fun onResume() {

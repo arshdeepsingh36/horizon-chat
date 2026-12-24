@@ -116,6 +116,8 @@ app.use('/uploads', express.static(uploadsDir, { acceptRanges: true }));
 // Direct APK Download Endpoint with Android Package Archive MIME type (prevents download manager hang)
 app.get(['/download/apk', '/horizon-chat.apk', '/api/download/apk', '/download'], (req, res) => {
   const possiblePaths = [
+    path.join(__dirname, '../apk/pchat-v0.1.6.apk'),
+    path.join(__dirname, '../public/downloads/pchat-v0.1.6.apk'),
     path.join(__dirname, '../apk/pchat-v0.1.5.apk'),
     path.join(__dirname, '../public/downloads/pchat-v0.1.5.apk'),
     path.join(__dirname, '../apk/horizon-chat-v0.1.3.apk'),

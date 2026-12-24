@@ -93,7 +93,9 @@
         <activity
             android:name="com.chatapp.horizon.ui.CallActivity"
             android:exported="false"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.chatapp.horizon.call"
+            android:excludeFromRecents="true"
             android:supportsPictureInPicture="true"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:screenOrientation="portrait" />

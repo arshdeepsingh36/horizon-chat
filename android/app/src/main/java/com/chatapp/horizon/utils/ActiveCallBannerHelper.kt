@@ -29,7 +29,7 @@ class ActiveCallBannerHelper(
         banner.setOnClickListener {
             if (MessageDispatchManager.isInActiveCall) {
                 val intent = Intent(activity, CallActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                 }
                 activity.startActivity(intent)
             }
